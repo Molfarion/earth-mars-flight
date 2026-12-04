@@ -26,3 +26,25 @@ Thumbs.db
 
 # Task statement (kept local)
 *.docx
+
+# Python tooling
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
+*.egg-info/
+
+# Generated outputs (keep the folders via .gitkeep)
+docs/images/*
+!docs/images/.gitkeep
+results/*
+!results/.gitkeep
+viewer/data/*
+!viewer/data/.gitkeep
+
+# JPL ephemeris kernels (downloaded, ~32 MB)
+data/kernels/*
+!data/kernels/.gitkeep
+
+# LaTeX output
+docs/report.pdf

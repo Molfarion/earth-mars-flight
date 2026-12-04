@@ -1,0 +1,31 @@
+repos:
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: 1. Lint (ruff check)
+        entry: uv run ruff check --fix
+        language: system
+        types: [python]
+        require_serial: true
+
+      - id: ruff-format
+        name: 2. Format (ruff format)
+        entry: uv run ruff format
+        language: system
+        types: [python]
+        require_serial: true
+
+      - id: uv-lock
+        name: 3. Lockfile up to date (uv lock --check)
+        entry: uv lock --check
+        language: system
+        files: ^(pyproject\.toml|uv\.lock)$
+        pass_filenames: false
+
+      - id: pytest
+        name: 4. Fast tests (pytest -m "not slow")
+        entry: uv run pytest -q -m "not slow"
+        language: system
+        files: ^(src|tests)/.*\.py$
+        pass_filenames: false
+        require_serial: true

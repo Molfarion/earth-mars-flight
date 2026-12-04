@@ -1,0 +1,17 @@
+#!/bin/sh
+# Versioned Git pre-commit hook with uv support.
+# Enable once per clone:  git config core.hooksPath .githooks
+
+if command -v uv > /dev/null 2>&1; then
+    exec uv run pre-commit hook-impl --config=.pre-commit-config.yaml --hook-type=pre-commit -- "$@"
+elif [ -f ".venv/Scripts/python.exe" ]; then
+    exec ".venv/Scripts/python.exe" -mpre_commit hook-impl --config=.pre-commit-config.yaml --hook-type=pre-commit -- "$@"
+elif [ -f ".venv/bin/python" ]; then
+    exec ".venv/bin/python" -mpre_commit hook-impl --config=.pre-commit-config.yaml --hook-type=pre-commit -- "$@"
+elif command -v pre-commit > /dev/null 2>&1; then
+    exec pre-commit hook-impl --config=.pre-commit-config.yaml --hook-type=pre-commit -- "$@"
+else
+    echo 'Error: Neither `uv` nor `pre-commit` was found on PATH.' 1>&2
+    echo 'Please install uv (https://docs.astral.sh/uv/) or activate your virtual environment.' 1>&2
+    exit 1
+fi
