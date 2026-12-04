@@ -1,0 +1,11 @@
+# Normalize line endings: LF in the repository and in the working tree
+# (CI runs on Linux; avoids CRLF/LF diffs between Windows and Linux).
+* text=auto eol=lf
+
+# Binary assets
+*.png binary
+*.jpg binary
+*.pdf binary
+*.bsp binary
+*.npz binary
+*.docx binary
