@@ -14,9 +14,14 @@ Sources:
                https://ssd.jpl.nasa.gov/astro_par.html
     [WGS84]    NIMA TR8350.2, World Geodetic System 1984.
     [IAU1976]  Lieske et al. (1977), obliquity of the ecliptic at J2000
-               (the value used by SPICE frame ECLIPJ2000 and by Standish).
+               (the value used by the SPICE frame ECLIPJ2000). JPL astro_par
+               lists 84381.412" (Standish 1995) as its main value; the
+               difference, 0.036" = 1.7e-7 rad, is ~40 km at Mars' distance.
     [STD]      E. M. Standish, "Keplerian Elements for Approximate Positions
-               of the Major Planets", JPL SSD, Table 1 (1800 AD - 2050 AD).
+               of the Major Planets", JPL SSD, Table 1 (1800 AD - 2050 AD),
+               https://ssd.jpl.nasa.gov/planets/approx_pos.html
+
+All values were checked against the JPL pages above on 2026-12-07.
 """
 
 from typing import Final

@@ -37,6 +37,8 @@ dist/
 # Generated outputs (keep the folders via .gitkeep)
 docs/images/*
 !docs/images/.gitkeep
+docs/tables/*
+!docs/tables/.gitkeep
 results/*
 !results/.gitkeep
 viewer/data/*

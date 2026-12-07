@@ -94,7 +94,7 @@ $$ \boxed{\boldsymbol{q(T) = q_0 + \dot q\, T}} \tag{3.1} $$
 
 $$ \omega = \varpi - \Omega, \qquad M = L - \varpi \pmod{360^\circ} \tag{3.2} $$
 
-**Таблиця елементів (Standish, інтервал 1800–2050 рр.)** — значення потрібно звірити з першоджерелом (ssd.jpl.nasa.gov, «Approximate Positions of the Planets»):
+**Таблиця елементів (Standish, інтервал 1800–2050 рр.)** — звірено з першоджерелом 07.12.2026 ([ssd.jpl.nasa.gov/planets/approx_pos.html](https://ssd.jpl.nasa.gov/planets/approx_pos.html), Table 1), усі значення збігаються. Елементи задано відносно середньої екліптики й рівнодення J2000; $T = (JD_{TDB} - 2\,451\,545{,}0)/36\,525$:
 
 | Тіло | | $a$, а.о. | $e$ | $I$, ° | $L$, ° | $\varpi$, ° | $\Omega$, ° |
 | --- | --- | --- | --- | --- | --- | --- | --- |
