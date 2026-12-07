@@ -4,19 +4,27 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
-from marsflight.constants import A_EARTH, A_MARS, DAY, DEG, MU_SUN
+from marsflight.constants import A_EARTH, A_MARS, AU, DAY, DEG, JULIAN_CENTURY, MU_SUN
 from marsflight.ephemeris.base import Ephemeris, check_body
 from marsflight.ephemeris.circular import CircularEphemeris
-from marsflight.kepler import wrap_pi
+from marsflight.ephemeris.standish import T_MAX, T_MIN, StandishEphemeris
+from marsflight.kepler import (
+    OrbitalElements,
+    elements_to_state,
+    solve_kepler,
+    true_from_eccentric,
+    wrap_pi,
+)
 from marsflight.timeutil import t_from_datetime
 
 # ---------------------------------------------------------------------------
 # Contract shared by all ephemerides.
-# Add StandishEphemeris / DE440Ephemeris factories here in stages 5 and 6.
+# Add the DE440Ephemeris factory here in stage 6.
 # ---------------------------------------------------------------------------
 
 EPHEMERIDES = {
     "circular": CircularEphemeris,
+    "standish": StandishEphemeris,
 }
 
 # Times from 2000 to ~2031 and some before J2000, seconds past J2000
@@ -198,3 +206,124 @@ def test_circular_hohmann_window_2026():
     assert phi_h / DEG == pytest.approx(44.3, abs=0.05)
     # 1 day of phase drift = 0.46 deg
     assert phase / DEG == pytest.approx(phi_h / DEG, abs=0.46)
+
+
+# ---------------------------------------------------------------------------
+# StandishEphemeris
+# ---------------------------------------------------------------------------
+
+STANDISH_TABLE = {  # Table 1 of Standish, J2000 values: a [AU], e, I, L, varpi, Omega [deg]
+    "earth": (1.00000261, 0.01671123, -0.00001531, 100.46457166, 102.93768193, 0.0),
+    "mars": (1.52371034, 0.09339410, 1.84969142, -4.55343205, -23.94362959, 49.55953891),
+}
+DECADE = np.linspace(
+    t_from_datetime(datetime(2020, 1, 1)), t_from_datetime(datetime(2030, 1, 1)), 2001
+)
+
+
+@pytest.mark.parametrize("body", ["earth", "mars"])
+def test_standish_elements_at_j2000(body):
+    el = StandishEphemeris().elements(body, 0.0)
+    a, e, inc, L, varpi, Omega = STANDISH_TABLE[body]
+    assert el["a"] == pytest.approx(a * AU, rel=1e-15)
+    assert el["e"] == e
+    assert el["I"] == pytest.approx(inc * DEG)
+    assert el["L"] == pytest.approx(L * DEG)
+    assert el["omega"] == pytest.approx((varpi - Omega) * DEG)
+    assert el["M"] == pytest.approx(wrap_pi((L - varpi) * DEG))
+
+
+def test_standish_elements_linear_in_time():
+    eph = StandishEphemeris()
+    century = JULIAN_CENTURY * DAY
+    e0 = eph.elements("mars", 0.0)
+    e1 = eph.elements("mars", 0.25 * century)
+    assert (e1["L"] - e0["L"]) / DEG == pytest.approx(0.25 * 19140.30268499)
+    assert (e1["Omega"] - e0["Omega"]) / DEG == pytest.approx(0.25 * -0.29257343)
+
+
+@pytest.mark.parametrize("body", ["earth", "mars"])
+def test_standish_position_matches_kepler_module(body):
+    """Independent path: kepler.elements_to_state from the same mean elements."""
+    eph = StandishEphemeris()
+    for t in (0.0, 8.48e8, -2.0e9):
+        el = eph.elements(body, t)
+        nu = true_from_eccentric(solve_kepler(el["M"], el["e"]), el["e"])
+        oe = OrbitalElements(el["a"], el["e"], el["I"], el["Omega"], el["omega"], nu)
+        r_ref, _ = elements_to_state(oe, MU_SUN)
+        r, _ = eph.state(body, t)
+        assert_allclose(r, r_ref, rtol=1e-12)
+
+
+@pytest.mark.parametrize("body", ["earth", "mars"])
+def test_standish_distance_between_apsides(body):
+    eph = StandishEphemeris()
+    el = eph.elements(body, DECADE)  # a and e drift since J2000: take them at the date
+    dist = np.linalg.norm(eph.state(body, DECADE)[0], axis=1)
+    q, big_q = el["a"] * (1 - el["e"]), el["a"] * (1 + el["e"])
+    assert np.all(dist >= q * (1 - 1e-12)) and np.all(dist <= big_q * (1 + 1e-12))
+    # over a decade both apsides are reached (grid step ~1.8 days)
+    assert dist.min() == pytest.approx(q.min(), rel=1e-5)
+    assert dist.max() == pytest.approx(big_q.max(), rel=1e-5)
+
+
+def test_standish_earth_perihelion_early_january():
+    """The EMB passes perihelion on 2-5 January every year."""
+    eph = StandishEphemeris()
+    ts = np.linspace(
+        t_from_datetime(datetime(2026, 6, 1)), t_from_datetime(datetime(2027, 6, 1)), 8761
+    )
+    t_min = ts[np.argmin(np.linalg.norm(eph.state("earth", ts)[0], axis=1))]
+    assert abs(t_min - t_from_datetime(datetime(2027, 1, 3, 12))) < 2.5 * DAY
+
+
+def test_standish_mars_inclination():
+    """Mars rises up to a sin(I) ~ 0.05 AU above the ecliptic. The EMB leaves the J2000
+    ecliptic only by I(T) = -0.013 deg/century: < 1e-4 AU in the 2020s."""
+    eph = StandishEphemeris()
+    z_m = eph.state("mars", DECADE)[0][:, 2] / AU
+    z_e = eph.state("earth", DECADE)[0][:, 2] / AU
+    assert np.abs(z_m).max() == pytest.approx(1.6 * np.sin(1.849 * DEG), rel=0.1)
+    assert np.abs(z_e).max() < 1e-4
+
+
+@pytest.mark.parametrize("body", ["earth", "mars"])
+def test_standish_mean_longitude_matches_circular_model(body):
+    """At J2000 the circle of V1 starts at Standish's mean longitude; the true
+    longitude differs by the equation of the centre (up to 2e for Mars, ~10.7 deg)."""
+    r, _ = StandishEphemeris().state(body, 0.0)
+    lam_true = np.arctan2(r[1], r[0])
+    lam_mean = CircularEphemeris().mean_longitude(body, 0.0)
+    e = STANDISH_TABLE[body][1]
+    assert abs(wrap_pi(lam_true - lam_mean)) < 2.1 * e
+
+
+def test_standish_mean_motion_close_to_kepler():
+    """The table's mean motion vs sqrt(mu_sun/a^3): ~3e-6 apart for the EMB (its mass)."""
+    eph = StandishEphemeris()
+    for body, tol in (("earth", 5e-6), ("mars", 2e-6)):
+        a = STANDISH_TABLE[body][0] * AU
+        assert eph.mean_motion(body) == pytest.approx(np.sqrt(MU_SUN / a**3), rel=tol)
+
+
+def test_standish_velocity_includes_orbit_rotation():
+    """Tight derivative check: 1e-8 needs the precession and e/a drift terms."""
+    eph = StandishEphemeris()
+    h = 600.0
+    for body in eph.bodies:
+        for t in (8.48e8, -3.0e9):
+            r_p, _ = eph.state(body, t + h)
+            r_m, _ = eph.state(body, t - h)
+            _, v = eph.state(body, t)
+            assert_allclose((r_p - r_m) / (2 * h), v, rtol=1e-8)
+
+
+@pytest.mark.parametrize("t", [T_MIN - DAY, T_MAX + DAY, np.array([0.0, T_MAX + DAY])])
+def test_standish_outside_validity(t):
+    with pytest.raises(ValueError, match="1800-2050"):
+        StandishEphemeris().state("mars", t)
+
+
+def test_standish_validity_limits():
+    assert t_from_datetime(datetime(1800, 1, 1)) == T_MIN
+    StandishEphemeris().state("earth", np.array([T_MIN, T_MAX]))
