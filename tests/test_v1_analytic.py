@@ -330,3 +330,51 @@ def test_target_orbit_affects_only_arrival():
     ell = V1AnalyticModel(r_target=R_ORBIT_MARS, e_target=0.8).baseline()
     assert ell.dv_dep == pytest.approx(circ.dv_dep)
     assert ell.dv_arr < circ.dv_arr
+
+
+# ---------------------------------------------------------------------------
+# Phi(phi0): best transfer for a given phase angle (eqs. 6.1-6.2)
+# ---------------------------------------------------------------------------
+
+
+def test_optimal_for_phase_at_hohmann(model):
+    """At the Hohmann phase the best transfer is the Hohmann transfer itself."""
+    best = model.optimal_for_phase(model.hohmann_phase())
+    b = model.baseline()
+    assert best["dv_total"] == pytest.approx(b.dv_total, abs=1e-6)
+    assert best["dt"] == pytest.approx(b.dt, abs=0.05 * DAY)
+    assert best["dtheta"] == pytest.approx(np.pi, abs=1e-3)
+
+
+def test_optimal_for_phase_is_min_over_dt(model):
+    phi0 = 30 * DEG
+    best = model.optimal_for_phase(phi0)
+    dts = np.linspace(80, 450, 371) * DAY
+    g = model.grid([phi0], dts)
+    assert best["dv_total"] <= np.nanmin(g["dv_total"]) + 1e-9
+    assert best["dtheta"] == pytest.approx(model.transfer_angle(phi0, best["dt"]))
+    assert best["dv_total"] == pytest.approx(best["dv_dep"] + best["dv_arr"])
+
+
+def test_optimal_for_phase_respects_dt_range(model):
+    best = model.optimal_for_phase(model.hohmann_phase(), dt_range=(100 * DAY, 200 * DAY))
+    assert 100 * DAY <= best["dt"] <= 200 * DAY
+    assert best["dv_total"] > model.baseline().dv_total + 0.1
+
+
+def test_phase_profile_and_window(model):
+    phi = np.radians(np.arange(0, 91, 2.0))
+    profile = model.phase_profile(phi)
+    assert_allclose(profile["phi0"], phi)
+    k = int(np.argmin(profile["dv_total"]))
+    assert abs(profile["phi0"][k] - model.hohmann_phase()) < 2.1 * DEG
+
+    w = model.phase_window(profile, 6.0)
+    assert w[0] < model.hohmann_phase() < w[1]
+    assert np.interp(w[0], phi, profile["dv_total"]) == pytest.approx(6.0, abs=1e-12)
+    assert model.window_duration(w) == pytest.approx((w[1] - w[0]) / abs(model.phase_rate))
+    # wider budget, wider window; window of 6 km/s ~ 28 deg ~ 61 days (task 1)
+    w2 = model.phase_window(profile, 6.5)
+    assert w2[0] < w[0] and w[1] < w2[1]
+    assert model.window_duration(w) / DAY == pytest.approx(60.6, abs=1.5)
+    assert model.phase_window(profile, 5.0) is None

@@ -11,7 +11,9 @@ from marsflight.ephemeris.standish import StandishEphemeris
 from marsflight.lambert import lambert
 from marsflight.models.v1_analytic import V1AnalyticModel
 from marsflight.porkchop import (
+    best_for_departure,
     best_per_departure,
+    interval_below,
     launch_window,
     optimum,
     pareto_front,
@@ -227,3 +229,47 @@ def test_circular_ephemeris_is_ephemeris_agnostic():
     g = porkchop_grid(eph, t0, np.linspace(200, 320, 7) * DAY)
     sol = optimum(g, eph)
     assert sol.dv_total == pytest.approx(V1AnalyticModel(eph).baseline().dv_total, abs=1e-4)
+
+
+def test_interval_below():
+    x = np.arange(10.0)
+    y = (x - 4.0) ** 2  # min at 4
+    lo, hi = interval_below(x, y, 4.0)
+    assert (lo, hi) == pytest.approx((2.0, 6.0))
+    lo, hi = interval_below(x, y, 2.5)  # between nodes: linear interpolation
+    assert lo == pytest.approx(3 - 1.5 / 3) and hi == pytest.approx(5 + 1.5 / 3)
+    assert interval_below(x, y, -1.0) is None
+    assert interval_below(x, y, 100.0) == (0.0, 9.0)  # cut at the ends
+
+
+def test_interval_below_stops_at_gaps():
+    """Only the part connected to the minimum counts; NaN nodes are outside."""
+    x = np.arange(8.0)
+    y = np.array([5.0, 5, 1, 0, 1, np.nan, 0.2, 5])
+    lo, hi = interval_below(x, y, 2.0)
+    assert lo == pytest.approx(1.75)  # interpolated between 1 (y=5) and 2 (y=1)
+    assert hi == 4.0  # NaN neighbour: the edge stays at the last valid node
+
+
+def test_best_for_departure_is_min_over_dt():
+    t0 = T0_2026[12]
+    sol = best_for_departure(STANDISH, t0, (150 * DAY, 420 * DAY))
+    assert sol.t0 == t0
+    column = porkchop_grid(STANDISH, [t0], np.linspace(150, 420, 271) * DAY)["dv_total"][:, 0]
+    assert sol.dv_total <= np.nanmin(column) + 1e-9
+    assert 150 * DAY <= sol.dt <= 420 * DAY
+
+
+def test_best_for_departure_on_circles_is_v1_phase_optimum(v1):
+    """Same answer as V1.optimal_for_phase for the phase angle of that date."""
+    t0 = v1.baseline().t0 - 20 * DAY
+    sol = best_for_departure(v1.eph, t0, (80 * DAY, 450 * DAY))
+    ref = v1.optimal_for_phase(v1.phase(t0))
+    assert sol.dv_total == pytest.approx(ref["dv_total"], abs=1e-6)
+    assert sol.dt == pytest.approx(ref["dt"], abs=0.05 * DAY)
+
+
+def test_best_for_departure_no_transfer():
+    eph = CircularEphemeris()
+    with pytest.raises(ValueError, match="no valid transfer"):
+        best_for_departure(eph, 0.0, (-10 * DAY, -1 * DAY))

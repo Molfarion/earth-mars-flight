@@ -208,6 +208,44 @@ def pareto_front(grid, eph, key: str = "dv_total", **params) -> dict[str, np.nda
     }
 
 
+def best_for_departure(
+    eph,
+    t0: float,
+    dt_range: tuple[float, float],
+    step: float = 5 * DAY,
+    key: str = "dv_total",
+    **params,
+) -> TransferSolution:
+    """Best transfer for a fixed departure date: min over dt of ``key`` (eq. 6.4).
+
+    Scan of dt with the given step, then bounded Brent within +-1 step of the
+    best node, on the same side of the 180 deg ridge as that node. The best
+    type may switch from date to date, so the optimal dt can jump.
+    """
+    nodes = np.arange(dt_range[0], dt_range[1] + 0.5 * step, step)
+    nodes = nodes[nodes <= dt_range[1]]
+    rows = []
+    for dt in nodes:
+        try:
+            rows.append(_row(transfer(eph, t0, dt, **params)))
+        except ValueError:
+            rows.append(None)
+    costs = np.array([np.nan if r is None else r[key] for r in rows])
+    if not np.any(np.isfinite(costs)):
+        raise ValueError("no valid transfer for this departure date")
+    k = int(np.nanargmin(costs))
+    kind = "I" if rows[k]["dtheta"] < np.pi else "II"
+    cost = _cost(eph, key, kind, params)
+    res = minimize_scalar(
+        lambda dt: cost(t0, dt),
+        bounds=(max(nodes[k] - step, dt_range[0]), min(nodes[k] + step, dt_range[1])),
+        method="bounded",
+        options={"xatol": 1.0},  # s
+    )
+    dt = float(res.x) if res.fun <= costs[k] else float(nodes[k])
+    return transfer(eph, t0, dt, **params)
+
+
 def best_per_departure(grid, key: str = "dv_total") -> dict[str, np.ndarray]:
     """Phi(t0) = min over dt (eq. 6.4) on the grid, with the dt that gives it."""
     field = grid[key]
@@ -220,32 +258,41 @@ def best_per_departure(grid, key: str = "dv_total") -> dict[str, np.ndarray]:
     return {"t0": grid["t0"], key: best, "dt": dt_best}
 
 
+def interval_below(x, y, level: float) -> tuple[float, float] | None:
+    """Interval of x around argmin y where y <= level.
+
+    Edges are interpolated linearly between nodes; None if even min y exceeds
+    the level. An interval touching the end of x is cut there; NaN nodes count
+    as outside. Used for launch windows (eq. 6.4) and phase-angle windows (V1 6.1).
+    """
+    x, y = np.asarray(x, dtype=float), np.asarray(y, dtype=float)
+    if not np.any(np.isfinite(y)) or np.nanmin(y) > level:
+        return None
+    k = int(np.nanargmin(y))
+    ok = np.isfinite(y) & (y <= level)
+
+    lo = k
+    while lo > 0 and ok[lo - 1]:
+        lo -= 1
+    hi = k
+    while hi < x.size - 1 and ok[hi + 1]:
+        hi += 1
+
+    def edge(inside, outside):
+        if not np.isfinite(y[outside]):
+            return x[inside]
+        w = (level - y[inside]) / (y[outside] - y[inside])
+        return x[inside] + w * (x[outside] - x[inside])
+
+    start = edge(lo, lo - 1) if lo > 0 else x[0]
+    end = edge(hi, hi + 1) if hi < x.size - 1 else x[-1]
+    return float(start), float(end)
+
+
 def launch_window(grid, dv_max: float, key: str = "dv_total") -> tuple[float, float] | None:
     """Departure interval around the best date where Phi(t0) <= dv_max (eq. 6.4).
 
     Edges are interpolated linearly between grid nodes; None if even the best
     date exceeds the budget. A window touching the grid edge is cut there.
     """
-    phi = best_per_departure(grid, key)[key]
-    t0 = grid["t0"]
-    if not np.any(np.isfinite(phi)) or np.nanmin(phi) > dv_max:
-        return None
-    k = int(np.nanargmin(phi))
-    ok = np.isfinite(phi) & (phi <= dv_max)
-
-    lo = k
-    while lo > 0 and ok[lo - 1]:
-        lo -= 1
-    hi = k
-    while hi < t0.size - 1 and ok[hi + 1]:
-        hi += 1
-
-    def edge(inside, outside):
-        if not np.isfinite(phi[outside]):
-            return t0[inside]
-        w = (dv_max - phi[inside]) / (phi[outside] - phi[inside])
-        return t0[inside] + w * (t0[outside] - t0[inside])
-
-    t_start = edge(lo, lo - 1) if lo > 0 else t0[0]
-    t_end = edge(hi, hi + 1) if hi < t0.size - 1 else t0[-1]
-    return float(t_start), float(t_end)
+    return interval_below(grid["t0"], best_per_departure(grid, key)[key], dv_max)

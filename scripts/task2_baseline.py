@@ -26,7 +26,7 @@ import matplotlib.dates as mdates
 import matplotlib.pyplot as plt
 import numpy as np
 
-from marsflight import plotting, results
+from marsflight import grids, plotting, porkchop, results
 from marsflight.constants import AU, DAY, DEG, MU_SUN, R_EARTH, R_MARS
 from marsflight.kepler import state_to_elements
 from marsflight.lambert import transfer_angle
@@ -37,51 +37,10 @@ from marsflight.models.v3_patched import WINDOW_2026, V3PatchedModel
 from marsflight.results import fmt
 from marsflight.timeutil import datetime_from_t
 
-# Porkchop grid of V1 (MODEL-V1-ANALYTIC.md §6.1): phase angle, deg x time of flight, days
-PHI0_RANGE = (-60.0, 120.0)
-DT_RANGE = (80.0, 450.0)
 GRID_N = {"quick": 31, "full": 121}
 V3_GRID_N = {"quick": 25, "full": 121}
 DV_LEVELS = np.arange(5.5, 15.01, 0.5)  # km/s; above 15 km/s shares the darkest colour
 DV_LINES = [6, 7, 8, 10, 12, 14]
-
-
-def porkchop_grid(model: V1AnalyticModel, n: int, cache_dir: Path | None, refresh: bool):
-    """Total dv etc. on an n x n grid, cached in results/cache."""
-    phi0 = np.linspace(*PHI0_RANGE, n)
-    dt = np.linspace(*DT_RANGE, n)
-    params = {
-        "model": model.name,
-        "phi0": [*PHI0_RANGE, n],
-        "dt": [*DT_RANGE, n],
-        "r_park": model.r_park,
-        "r_target": model.r_target,
-        "e_target": model.e_target,
-    }
-    return results.cached(
-        "v1_porkchop",
-        lambda: model.grid(phi0 * DEG, dt * DAY),
-        params,
-        out_dir=cache_dir,
-        refresh=refresh,
-    )
-
-
-def v3_grid(model: V3PatchedModel, n: int, cache_dir: Path | None, refresh: bool):
-    """V3 porkchop over (departure date, time of flight), cached."""
-    t0, dt = model.default_axes(n, n)
-    params = {
-        "model": model.name,
-        "eph": type(model.eph).__name__,
-        "t0": [*model.window, n],
-        "dt": [*model.dt_range, n],
-        "r_park": model.r_park,
-        "r_target": model.r_target,
-        "e_target": model.e_target,
-    }
-    return results.cached(
-        "v3_porkchop", lambda: model.grid(t0, dt), params, out_dir=cache_dir, refresh=refresh
-    )
 
 
 def plot_trajectory(model, sol, name, out):
@@ -125,6 +84,21 @@ def date_axis(ax) -> None:
     ax.xaxis.set_major_formatter(mdates.DateFormatter("%d.%m.%y"))
 
 
+def best_dt_per_date(grid) -> np.ndarray:
+    """dt of the minimum dv in each column: best node + parabola through its neighbours."""
+    field, dt = grid["dv_total"], grid["dt"]
+    best = porkchop.best_per_departure(grid)["dt"].copy()
+    h = dt[1] - dt[0]
+    for j in range(field.shape[1]):
+        i = int(np.argmin(np.abs(dt - best[j])))
+        if 0 < i < dt.size - 1:
+            f0, f1, f2 = field[i - 1 : i + 2, j]
+            curv = f0 - 2 * f1 + f2
+            if np.isfinite(curv) and curv > 0:
+                best[j] = dt[i] + 0.5 * (f0 - f2) / curv * h
+    return best
+
+
 def plot_v3_porkchop(model, grid, best, out):
     x = mdates.date2num([datetime_from_t(t) for t in grid["t0"]])
     dt = grid["dt"] / DAY
@@ -138,6 +112,11 @@ def plot_v3_porkchop(model, grid, best, out):
         r"$\Delta v_\Sigma$, км/с",
         line_levels=DV_LINES,
         mark_min=False,
+    )
+    # the best time of flight for each departure date (task 3)
+    best_dt = best_dt_per_date(grid) / DAY
+    ax.plot(
+        x, best_dt, color=plotting.COLORS["mars"], lw=1.2, label=r"найкраща $\Delta t$ для дати"
     )
     # the 180 deg ridge between type I (below) and type II (above)
     ridge = ax.contour(
@@ -154,6 +133,7 @@ def plot_v3_porkchop(model, grid, best, out):
         color=plotting.INK,
     )
     date_axis(ax)
+    ax.legend(loc="upper right")
     ax.set_xlabel("Дата старту")
     ax.set_ylabel(r"Тривалість перельоту $\Delta t$, доби")
     return plotting.save(fig, "v3_porkchop", out)
@@ -209,8 +189,9 @@ def log_text(model, sol, grid, n, v2_result, v3, sol3, grid3, n3) -> str:
         f"  опорна орбіта Землі : h = {num(model.r_park - R_EARTH, 0)} км, кругова",
         f"  цільова орбіта Марса: h = {num(model.r_target - R_MARS, 0)} км, "
         f"e = {num(model.e_target, 2)}",
-        f"  сітка porkchop      : {n} x {n}; phi0 від {num(PHI0_RANGE[0], 0)} до "
-        f"{num(PHI0_RANGE[1], 0)} град; dt від {num(DT_RANGE[0], 0)} до {num(DT_RANGE[1], 0)} діб",
+        f"  сітка porkchop      : {n} x {n}; phi0 від {num(grids.V1_PHI0_RANGE[0], 0)} до "
+        f"{num(grids.V1_PHI0_RANGE[1], 0)} град; dt від {num(grids.V1_DT_RANGE[0], 0)} до "
+        f"{num(grids.V1_DT_RANGE[1], 0)} діб",
         "",
         results.solution_text(sol, extra=extra),
         "",
@@ -274,13 +255,13 @@ def main(quick: bool = False, out: Path | None = None, refresh: bool = False) ->
     model = V1AnalyticModel()
     sol = model.baseline()
     n = GRID_N[mode]
-    grid = porkchop_grid(model, n, cache_dir, refresh)
+    grid = grids.v1_porkchop(model, n, cache_dir, refresh)
 
     v2_result = V2PlanarModel().baseline()
 
     v3 = V3PatchedModel()
     n3 = V3_GRID_N[mode]
-    grid3 = v3_grid(v3, n3, cache_dir, refresh)
+    grid3 = grids.v3_porkchop(v3, n3, cache_dir, refresh)
     sol3 = v3.optimum(grid3)
 
     text = log_text(model, sol, grid, n, v2_result, v3, sol3, grid3, n3)

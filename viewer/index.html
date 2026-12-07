@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Переліт Земля → Марс: 3D-модель</title>
+  <link rel="stylesheet" href="src/style.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="scene"></div>
+
+  <aside id="panel">
+    <h1>Переліт Земля → Марс</h1>
+    <section>
+      <h2>Траєкторія</h2>
+      <div id="trajectories"></div>
+      <p id="eph-note" class="note"></p>
+    </section>
+    <section>
+      <h2>Зараз</h2>
+      <table id="live"></table>
+    </section>
+    <section>
+      <h2>Параметри перельоту</h2>
+      <table id="info"></table>
+    </section>
+    <section>
+      <h2>Камера</h2>
+      <div class="buttons" id="focus">
+        <button data-focus="sun">Сонце</button>
+        <button data-focus="earth">Земля</button>
+        <button data-focus="mars">Марс</button>
+        <button data-focus="craft">КА</button>
+      </div>
+      <label class="check"><input type="checkbox" id="real-scale"> реальний розмір планет</label>
+    </section>
+  </aside>
+
+  <footer id="timeline">
+    <button id="play" title="Пуск / пауза (пробіл)">▶</button>
+    <select id="speed" title="Швидкість: діб за секунду">
+      <option value="2">2 доби/с</option>
+      <option value="10" selected>10 діб/с</option>
+      <option value="30">30 діб/с</option>
+      <option value="60">60 діб/с</option>
+    </select>
+    <input type="range" id="slider" min="0" max="1" step="0.01" value="0">
+    <span id="date"></span>
+  </footer>
+
+  <div id="error" hidden></div>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

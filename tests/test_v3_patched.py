@@ -92,6 +92,25 @@ def test_pareto_and_window(model, small_grid, base):
     assert model.window_for_budget(base.dv_total - 0.1, small_grid) is None
 
 
+def test_best_for_departure(model, base):
+    """At the optimal date the best dt is the optimum's; ten days later dv is higher."""
+    sol = model.best_for_departure(base.t0)
+    assert sol.dv_total == pytest.approx(base.dv_total, abs=1e-6)
+    assert sol.dt == pytest.approx(base.dt, abs=0.05 * DAY)
+    later = model.best_for_departure(base.t0 + 10 * DAY)
+    assert base.dv_total + 0.03 < later.dv_total < base.dv_total + 0.1
+
+
+def test_best_for_flight_time(model, base):
+    """For the optimum's dt the best date is the optimum's; 180 days cost much more."""
+    same = model.best_for_flight_time(base.dt)
+    assert same.dv_total == pytest.approx(base.dv_total, abs=1e-5)
+    assert same.t0 == pytest.approx(base.t0, abs=0.05 * DAY)
+    fast = model.best_for_flight_time(180 * DAY)
+    assert fast.dt == 180 * DAY
+    assert fast.dv_total == pytest.approx(8.365, abs=0.005)  # task 5
+
+
 def test_phase(model, base):
     """V3 departs at ~62.6 deg, far from V1's Hohmann 44.3 deg (eccentric Mars, type II)."""
     assert np.degrees(model.phase(base.t0)) == pytest.approx(62.6, abs=0.5)

@@ -1,0 +1,67 @@
+:root {
+  --bg: #05070d;
+  --panel: rgba(16, 20, 30, 0.88);
+  --ink: #e8eaf0;
+  --ink-2: #9aa3b5;
+  --line: #2a3142;
+  --accent: #ffd54a;
+  font-family: "Segoe UI", system-ui, sans-serif;
+  font-size: 14px;
+  color: var(--ink);
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; }
+#scene { position: fixed; inset: 0; }
+
+#panel {
+  position: fixed; top: 12px; right: 12px; width: 300px;
+  max-height: calc(100% - 90px); overflow-y: auto;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+  padding: 12px 14px;
+}
+#panel h1 { font-size: 16px; margin: 0 0 8px; }
+#panel h2 {
+  font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em;
+  color: var(--ink-2); margin: 14px 0 6px;
+}
+#panel table { width: 100%; border-collapse: collapse; }
+#panel td { padding: 2px 0; vertical-align: top; }
+#panel td:first-child { color: var(--ink-2); padding-right: 8px; }
+#panel td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.note { color: var(--ink-2); font-size: 12px; margin: 6px 0 0; }
+
+#trajectories label { display: flex; align-items: center; gap: 8px; padding: 3px 0; cursor: pointer; }
+.swatch { width: 14px; height: 3px; border-radius: 2px; flex: none; }
+
+.buttons { display: flex; gap: 6px; flex-wrap: wrap; }
+button, select {
+  background: #1c2232; color: var(--ink); border: 1px solid var(--line);
+  border-radius: 5px; padding: 5px 10px; font: inherit; cursor: pointer;
+}
+button:hover, select:hover { border-color: var(--ink-2); }
+button.active { border-color: var(--accent); color: var(--accent); }
+.check { display: flex; align-items: center; gap: 6px; margin-top: 8px; color: var(--ink-2); }
+
+#timeline {
+  position: fixed; left: 12px; right: 12px; bottom: 12px; height: 52px;
+  display: flex; align-items: center; gap: 10px; padding: 0 14px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+}
+#timeline #play { width: 40px; }
+#slider { flex: 1; accent-color: var(--accent); }
+#date { min-width: 96px; text-align: right; font-variant-numeric: tabular-nums; }
+
+.label {
+  color: var(--ink); font-size: 12px; padding: 1px 4px;
+  background: rgba(5, 7, 13, 0.6); border-radius: 3px; white-space: nowrap;
+  pointer-events: none; transform: translate(10px, -10px);
+}
+.label.event { color: var(--ink-2); font-size: 11px; }
+
+#error {
+  position: fixed; top: 40%; left: 50%; transform: translate(-50%, -50%);
+  max-width: 520px; padding: 16px 20px; background: #3a1414; border: 1px solid #a33;
+  border-radius: 8px; line-height: 1.5;
+}
+#error code { background: rgba(0, 0, 0, 0.4); padding: 1px 4px; border-radius: 3px; }

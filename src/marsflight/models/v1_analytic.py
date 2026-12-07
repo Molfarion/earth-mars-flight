@@ -18,16 +18,19 @@ import numpy as np
 from scipy.optimize import minimize_scalar
 
 from marsflight.conics import arrival_dv, departure_dv, hohmann, hohmann_phase
-from marsflight.constants import MU_EARTH, MU_MARS, MU_SUN, R_ORBIT_MARS, R_PARK_EARTH
+from marsflight.constants import DAY, MU_EARTH, MU_MARS, MU_SUN, R_ORBIT_MARS, R_PARK_EARTH
 from marsflight.ephemeris.circular import CircularEphemeris
 from marsflight.kepler import eccentric_from_true, propagate_kepler, wrap_2pi, wrap_pi
 from marsflight.lambert import lambert
+from marsflight.porkchop import interval_below
 from marsflight.results import TransferSolution
 from marsflight.sensitivity import HohmannSensitivity, analytic_sensitivity_v1
 from marsflight.timeutil import t_from_datetime
 
 # Baseline launch window searched from this date (PLAN.md: window 2026)
 T_WINDOW_SEARCH = t_from_datetime(datetime(2026, 1, 1))
+# Times of flight searched for Phi(phi0) (V1 §6.1-6.2), s
+DT_SEARCH = (80 * DAY, 450 * DAY)
 
 
 @dataclass(frozen=True)
@@ -289,6 +292,59 @@ class V1AnalyticModel:
         """Curve dv*(dt) = min over phi0 of the total dv (V1 §6.4); arrays over dt."""
         rows = [self.optimal_for_dt(float(x)) for x in np.atleast_1d(dt)]
         return {k: np.array([r[k] for r in rows]) for k in rows[0]}
+
+    def optimal_for_phase(
+        self, phi0: float, dt_range: tuple[float, float] = DT_SEARCH, step: float = 5 * DAY
+    ) -> dict[str, float]:
+        """Phi(phi0) = min over dt of the total dv for a fixed phase angle (eq. 6.1).
+
+        Scan over dt with the given step, then bounded Brent within +-1 step of
+        the best node. Returns the same keys as ``optimal_for_dt``.
+        """
+
+        def cost(dt):
+            _, _, dv_dep, dv_arr = self._lambert_invariant(self.transfer_angle(phi0, dt), dt)
+            return dv_dep + dv_arr
+
+        nodes = np.arange(dt_range[0], dt_range[1] + 0.5 * step, step)
+        nodes = nodes[nodes <= dt_range[1]]
+        costs = np.array([cost(x) for x in nodes])
+        if not np.any(np.isfinite(costs)):
+            raise ValueError("no valid transfer for this phase angle")
+        k = int(np.nanargmin(costs))
+        res = minimize_scalar(
+            lambda x: np.inf if np.isnan(c := cost(x)) else c,
+            bounds=(max(nodes[k] - step, dt_range[0]), min(nodes[k] + step, dt_range[1])),
+            method="bounded",
+            options={"xatol": 1.0},  # s
+        )
+        dt = float(res.x) if res.fun <= costs[k] else float(nodes[k])
+        dtheta = float(self.transfer_angle(phi0, dt))
+        vd, va, dd, da = self._lambert_invariant(dtheta, dt)
+        return {
+            "phi0": float(phi0),
+            "dt": dt,
+            "dtheta": dtheta,
+            "v_inf_dep": vd,
+            "v_inf_arr": va,
+            "dv_dep": dd,
+            "dv_arr": da,
+            "dv_total": dd + da,
+        }
+
+    def phase_profile(self, phi0, dt_range: tuple[float, float] = DT_SEARCH) -> dict:
+        """Phi(phi0) and the best transfer for each phase angle; arrays over phi0."""
+        rows = [self.optimal_for_phase(float(x), dt_range) for x in np.atleast_1d(phi0)]
+        return {k: np.array([r[k] for r in rows]) for k in rows[0]}
+
+    @staticmethod
+    def phase_window(profile, dv_max: float) -> tuple[float, float] | None:
+        """Phase angles around the optimum with Phi(phi0) <= dv_max, rad (eq. 6.1)."""
+        return interval_below(profile["phi0"], profile["dv_total"], dv_max)
+
+    def window_duration(self, phi_window: tuple[float, float]) -> float:
+        """Length of the launch window for a phase-angle interval, s (eq. 6.2)."""
+        return (phi_window[1] - phi_window[0]) / abs(self.phase_rate)
 
     def sensitivity(self) -> HohmannSensitivity:
         """First-order sensitivities of the Hohmann transfer (V1 §7)."""

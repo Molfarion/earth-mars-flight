@@ -92,6 +92,16 @@ class V3PatchedModel:
             self._baseline = self.optimum()
         return self._baseline
 
+    def best_for_departure(self, t0: float, key: str = "dv_total") -> TransferSolution:
+        """Best transfer for a fixed departure date over dt_range (task 3)."""
+        return porkchop.best_for_departure(self.eph, t0, self.dt_range, key=key, **self._params)
+
+    def best_for_flight_time(self, dt: float, n_t0: int = 121) -> TransferSolution:
+        """Best departure date in the window for a fixed time of flight (eq. 6.5)."""
+        grid = self.grid(np.linspace(*self.window, n_t0), [dt])
+        front = porkchop.pareto_front(grid, self.eph, **self._params)
+        return self.solve(float(front["t0"][0]), dt)
+
     def pareto(self, grid=None, key: str = "dv_total") -> dict[str, np.ndarray]:
         """dv*(dt) = min over the departure date (V3 §6.5)."""
         grid = self.grid() if grid is None else grid
