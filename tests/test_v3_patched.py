@@ -6,6 +6,7 @@ from numpy.testing import assert_allclose
 
 from marsflight.constants import AU, DAY, R_ORBIT_MARS, R_PARK_EARTH
 from marsflight.ephemeris.circular import CircularEphemeris
+from marsflight.ephemeris.de440 import DEFAULT_KERNEL, DE440Ephemeris
 from marsflight.ephemeris.standish import StandishEphemeris
 from marsflight.models.v1_analytic import V1AnalyticModel
 from marsflight.models.v3_patched import DT_RANGE, WINDOW_2026, V3PatchedModel
@@ -150,3 +151,20 @@ def test_nasa_2026_min_arrival_v_inf_type_ii(model):
     assert abs(sol.t_arr - t_from_datetime(datetime(2027, 9, 8))) < 1.5 * DAY
     assert np.linalg.norm(sol.v_inf_arr) == pytest.approx(2.565, abs=0.01)
     assert sol.c3 == pytest.approx(9.646, abs=0.1)
+
+
+# ---------------------------------------------------------------------------
+# Standish vs DE440 (stage 6)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.skipif(not DEFAULT_KERNEL.exists(), reason="data/kernels/de440s.bsp not downloaded")
+def test_standish_vs_de440_optimum(base):
+    """The approximate ephemeris costs < 2 m/s and < 1 hour at the 2026 optimum
+    (measured: 0.6 m/s, 8 min; C3 9.228 vs 9.233)."""
+    with DE440Ephemeris() as eph:
+        exact = V3PatchedModel(eph=eph).optimum()
+    assert abs(exact.dv_total - base.dv_total) < 2e-3
+    assert abs(exact.t0 - base.t0) < 3600.0
+    assert abs(exact.dt - base.dt) < 0.2 * DAY
+    assert exact.c3 == pytest.approx(base.c3, abs=0.02)

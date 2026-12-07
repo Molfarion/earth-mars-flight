@@ -7,6 +7,7 @@ from numpy.testing import assert_allclose
 from marsflight.constants import A_EARTH, A_MARS, AU, DAY, DEG, JULIAN_CENTURY, MU_SUN
 from marsflight.ephemeris.base import Ephemeris, check_body
 from marsflight.ephemeris.circular import CircularEphemeris
+from marsflight.ephemeris.de440 import DEFAULT_KERNEL, DE440Ephemeris
 from marsflight.ephemeris.standish import T_MAX, T_MIN, StandishEphemeris
 from marsflight.kepler import (
     OrbitalElements,
@@ -19,21 +20,34 @@ from marsflight.timeutil import t_from_datetime
 
 # ---------------------------------------------------------------------------
 # Contract shared by all ephemerides.
-# Add the DE440Ephemeris factory here in stage 6.
+# DE440 tests need data/kernels/de440s.bsp (not in the repository, nor in CI).
 # ---------------------------------------------------------------------------
+
+needs_kernel = pytest.mark.skipif(
+    not DEFAULT_KERNEL.exists(), reason="data/kernels/de440s.bsp not downloaded"
+)
 
 EPHEMERIDES = {
     "circular": CircularEphemeris,
     "standish": StandishEphemeris,
+    "de440": DE440Ephemeris,
 }
 
 # Times from 2000 to ~2031 and some before J2000, seconds past J2000
 TIMES = np.array([-3.0e8, -1.0, 0.0, 1.0, 1.0e7, 8.5e8, 9.8e8])
 
 
-@pytest.fixture(params=list(EPHEMERIDES), ids=list(EPHEMERIDES))
+@pytest.fixture(
+    params=[
+        pytest.param(name, marks=needs_kernel) if name == "de440" else name for name in EPHEMERIDES
+    ],
+    ids=list(EPHEMERIDES),
+)
 def eph(request):
-    return EPHEMERIDES[request.param]()
+    instance = EPHEMERIDES[request.param]()
+    yield instance
+    if hasattr(instance, "close"):
+        instance.close()
 
 
 def test_check_body_normalises_case():
@@ -102,7 +116,10 @@ def test_velocity_is_derivative_of_position(eph):
             r_plus, _ = eph.state(body, t + h)
             r_minus, _ = eph.state(body, t - h)
             _, v = eph.state(body, t)
-            assert_allclose((r_plus - r_minus) / (2 * h), v, rtol=1e-7)
+            # relative to |v|, not per component: a near-zero component (Earth's z)
+            # only carries the round-off of r ~ 1e8 km
+            fd = (r_plus - r_minus) / (2 * h)
+            assert np.linalg.norm(fd - v) < 1e-7 * np.linalg.norm(v)
 
 
 def test_prograde_motion(eph):
@@ -327,3 +344,98 @@ def test_standish_outside_validity(t):
 def test_standish_validity_limits():
     assert t_from_datetime(datetime(1800, 1, 1)) == T_MIN
     StandishEphemeris().state("earth", np.array([T_MIN, T_MAX]))
+
+
+# ---------------------------------------------------------------------------
+# DE440Ephemeris
+# ---------------------------------------------------------------------------
+
+ARCSEC = DEG / 3600
+# Nominal errors of Standish Table 1 (1800-2050), https://ssd.jpl.nasa.gov/planets/approx_pos.html:
+# heliocentric longitude, latitude [arcsec], distance [km]
+STANDISH_NOMINAL_ERROR = {"earth": (20.0, 8.0, 6000.0), "mars": (40.0, 2.0, 25000.0)}
+
+
+@pytest.fixture(scope="module")
+def de440():
+    if not DEFAULT_KERNEL.exists():
+        pytest.skip("data/kernels/de440s.bsp not downloaded")
+    with DE440Ephemeris() as eph:
+        yield eph
+
+
+def _lon_lat_dist(r):
+    dist = np.linalg.norm(r, axis=-1)
+    return np.arctan2(r[..., 1], r[..., 0]), np.arcsin(r[..., 2] / dist), dist
+
+
+@pytest.mark.parametrize("body", ["earth", "mars"])
+def test_de440_standish_within_nominal_errors(de440, body):
+    """RMS of Standish - DE440 over 2020-2031 below JPL's nominal errors, maxima below 2x.
+
+    Measured: EMB 9.4" / 0.8" / 3 200 km RMS, Mars 28" / 0.7" / 14 500 km.
+    A wrong ICRF -> ecliptic rotation would give ~0.4 AU, a missing Sun offset ~1e6 km.
+    """
+    ts = np.linspace(
+        t_from_datetime(datetime(2020, 1, 1)), t_from_datetime(datetime(2031, 1, 1)), 4001
+    )
+    lon_d, lat_d, rho_d = _lon_lat_dist(de440.state(body, ts)[0])
+    lon_s, lat_s, rho_s = _lon_lat_dist(StandishEphemeris().state(body, ts)[0])
+    errors = (wrap_pi(lon_s - lon_d) / ARCSEC, (lat_s - lat_d) / ARCSEC, rho_s - rho_d)
+    for err, nominal in zip(errors, STANDISH_NOMINAL_ERROR[body], strict=True):
+        assert np.sqrt(np.mean(err**2)) < nominal
+        assert np.abs(err).max() < 2 * nominal
+
+
+def test_de440_frame_is_ecliptic(de440):
+    """In the ecliptic frame the EMB stays within 1e-4 AU of z = 0 (in ICRF: up to 0.4 AU)."""
+    ts = np.linspace(
+        t_from_datetime(datetime(2020, 1, 1)), t_from_datetime(datetime(2031, 1, 1)), 2001
+    )
+    r, _ = de440.state("earth", ts)
+    assert np.abs(r[:, 2]).max() < 1e-4 * AU
+    assert np.linalg.norm(r, axis=1).min() == pytest.approx(0.983 * AU, rel=2e-3)  # perihelion
+
+
+def test_de440_heliocentric_not_barycentric(de440):
+    """The Sun is the origin: the EMB-Sun distance obeys the orbit, not the SSB offset."""
+    r, v = de440.state("earth", 0.0)
+    energy = v @ v / 2 - (MU_SUN + 4.03e5) / np.linalg.norm(r)  # Sun + Earth-Moon
+    a = -(MU_SUN + 4.03e5) / (2 * energy)
+    assert a == pytest.approx(STANDISH_TABLE["earth"][0] * AU, rel=1e-4)
+
+
+def test_de440_velocity_precise_time(de440):
+    """Two-part dates keep sub-millisecond time: a 1 s step matches the velocity to 1e-6."""
+    t = 8.48e8
+    r0, v0 = de440.state("mars", t)
+    r1, _ = de440.state("mars", t + 1.0)
+    assert_allclose(r1 - r0, v0 * 1.0, rtol=1e-6)
+
+
+def test_de440_other_planets(de440):
+    r, _ = de440.state("jupiter", 8.48e8)
+    assert 4.9 * AU < np.linalg.norm(r) < 5.5 * AU
+    assert set(de440.bodies) >= {"venus", "jupiter", "saturn"}
+
+
+@pytest.mark.parametrize("year", [1800, 2200])
+def test_de440_outside_kernel(de440, year):
+    with pytest.raises(ValueError, match="does not cover"):
+        de440.state("mars", t_from_datetime(datetime(year, 1, 1)))
+
+
+def test_de440_missing_kernel(tmp_path):
+    with pytest.raises(FileNotFoundError, match="naif.jpl.nasa.gov"):
+        DE440Ephemeris(tmp_path / "missing.bsp")
+
+
+@needs_kernel
+def test_de440_close_releases_file(tmp_path):
+    """After close() the kernel file can be deleted (Windows keeps open files locked)."""
+    copy = tmp_path / "copy.bsp"
+    copy.write_bytes(DEFAULT_KERNEL.read_bytes())
+    with DE440Ephemeris(copy) as eph:
+        eph.state("earth", 0.0)
+    copy.unlink()
+    assert not copy.exists()
