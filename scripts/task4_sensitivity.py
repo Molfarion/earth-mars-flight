@@ -65,7 +65,10 @@ SCAN_RANGE = np.array([3e-3, 1.0 * DEG, 1.0 * DEG])  # +- dv, dalpha, dbeta
 TOL_N = {"quick": 9, "full": 25}  # scan points before Brent (tolerances)
 SOI_X_MAX = np.array([0.02, 15 * DEG, 15 * DEG])  # search limits for the SOI tolerance
 INSERT_X_MAX = np.array([5e-3, 1.0 * DEG, 1.0 * DEG])  # ... and for the insertion one
-H_V2 = np.array([1e-6, 1e-4])  # V2 finite-difference steps: >> the 0.5 km noise of b
+# V2 central-difference steps: b changes by ~1400 km, >> its ~0.5 km round-off noise
+# (targeting.py), so the coefficients are good to ~0.1 % on any platform; the
+# quadratic term cancels in a central difference
+H_V2 = np.array([1e-5, 1e-3])  # dv [km/s], dalpha [rad]
 
 AXES = ("dv", "dalpha", "dbeta")
 UNIT = np.array([1e-3, DEG, DEG])  # output units: m/s, deg, deg
@@ -227,7 +230,8 @@ def v2_results(v2: V2PlanarModel, mode: str, cache_dir, refresh) -> dict:
             e = np.eye(2)[k] * H_V2[k]
             plus, minus = disp(e), disp(-e)
             out[f"db_{name}"] = (plus[2] - minus[2]) / (2 * H_V2[k])
-            out[f"drp_{name}"] = (plus[3] - minus[3]) / (2 * H_V2[k])
+            # r_p through the hyperbola, not differences: at -h the flight may hit Mars
+            out[f"drp_{name}"] = drp_db(disp.b0, out["v_inf"]) * out[f"db_{name}"]
             x = np.linspace(-SCAN_RANGE[k], SCAN_RANGE[k], n_scan)
             scan = np.array([disp(np.eye(2)[k] * xi) for xi in x])
             out[f"scan_{name}_x"], out[f"scan_{name}_b"] = x, scan[:, 2]
@@ -254,6 +258,7 @@ def v2_results(v2: V2PlanarModel, mode: str, cache_dir, refresh) -> dict:
         "sigmas": SIGMAS.tolist(),
         "seed": SEED,
         "drp_tol": DRP_TOL,
+        "h": H_V2.tolist(),
     }
     res = results.cached("task4_v2", compute, params, cache_dir, refresh)
     return {k: (v.item() if np.ndim(v) == 0 else v) for k, v in res.items()}

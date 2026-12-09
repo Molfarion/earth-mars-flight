@@ -152,7 +152,7 @@ def test_dispersion_nominal_reproduces_targeting(dispersion, base_v2):
 
 def test_dispersion_speed_error_coefficient(dispersion):
     """db/dv ~ -1.38e5 km per m/s, near V1's closed form dr_a/dv * dv_inf/dv_p = 1.36e5."""
-    h = 1e-6
+    h = 1e-5  # Delta b ~ 1400 km >> the ~0.5 km round-off noise
     db = (dispersion(np.array([h, 0.0]))[2] - dispersion(np.array([-h, 0.0]))[2]) / (2 * h)
     assert db * 1e-3 == pytest.approx(-1.38e5, rel=0.02)
 

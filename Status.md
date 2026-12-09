@@ -48,8 +48,8 @@
 
 | Величина | V1 (формули) | V1 | V2 | V3 |
 | --- | --- | --- | --- | --- |
-| $\|\partial\mathbf B/\partial\delta v\|$, тис. км на 1 м/с | 136,0 | 136,0 | 138,0 | 142,5 |
-| $\|\partial\mathbf B/\partial\delta\alpha\|$, тис. км на 1° | 0 | 0 | 27,2 | 142,7 |
+| $\|\partial\mathbf B/\partial\delta v\|$, тис. км на 1 м/с | 136,0 | 136,0 | 138,2 | 142,5 |
+| $\|\partial\mathbf B/\partial\delta\alpha\|$, тис. км на 1° | 0 | 0 | 27,3 | 142,7 |
 | $\|\partial\mathbf B/\partial\delta\beta\|$, тис. км на 1° | 0 | 0 | — | 53,5 |
 | допуск $\delta v$ (сфера дії), м/с | 4,24 | 3,80 | 3,74 | 3,50 |
 | допуск $\delta v$ ($\|\Delta r_\pi\| \le 50$ км), мм/с | — | 0,47 | 0,46 | 0,45 |

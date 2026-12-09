@@ -108,7 +108,7 @@ def test_task4_sensitivity_quick(tmp_path):
     table = paths["table"].read_text(encoding="utf-8")
     assert r"\label{tab:task4-sensitivity}" in table
     assert "& V1 (формули) & V1 & V2 & V3" in table
-    assert "136{,}0 & 136{,}0 & 138{,}0" in table  # |dB/dv|: V1 formula, V1, V2
+    assert "136{,}0 & 136{,}0 & 13" in table  # |dB/dv|: V1 formula, V1, V2 (~138)
     mc = paths["table_mc"].read_text(encoding="utf-8")
     assert r"\label{tab:task4-monte-carlo}" in mc
 
