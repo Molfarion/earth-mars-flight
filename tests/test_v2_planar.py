@@ -4,7 +4,7 @@ from numpy.testing import assert_allclose
 
 from marsflight.constants import DAY, DEG, R_ORBIT_MARS, R_PARK_EARTH
 from marsflight.ephemeris.circular import CircularEphemeris
-from marsflight.models.v2_planar import V2PlanarModel
+from marsflight.models.v2_planar import OUTCOME_FIELDS, V2Dispersion, V2PlanarModel
 from marsflight.targeting import SOI_MARS, departure_state, initial_guess
 
 
@@ -130,3 +130,40 @@ def test_rad_and_deg_consistency(model):
     """tangent_launch takes radians (like V1.time_of_phase)."""
     t_rad = model.tangent_launch(44.0 * DEG).t0
     assert t_rad == pytest.approx(model.v1.time_of_phase(44.0 * DEG))
+
+
+# ---------------------------------------------------------------------------
+# Launch errors (task 4)
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def dispersion(model, base_v2):
+    return V2Dispersion(model, base_v2)
+
+
+def test_dispersion_nominal_reproduces_targeting(dispersion, base_v2):
+    out = dict(zip(OUTCOME_FIELDS, dispersion(np.zeros(2)), strict=True))
+    assert out["entered"] == 1 and out["impact"] == 0
+    assert out["b"] == pytest.approx(base_v2.b, abs=1e-3)
+    assert out["r_p"] == pytest.approx(base_v2.r_p, abs=1e-3)
+    assert out["d_min"] == out["r_p"]
+
+
+def test_dispersion_speed_error_coefficient(dispersion):
+    """db/dv ~ -1.38e5 km per m/s, near V1's closed form dr_a/dv * dv_inf/dv_p = 1.36e5."""
+    h = 1e-6
+    db = (dispersion(np.array([h, 0.0]))[2] - dispersion(np.array([-h, 0.0]))[2]) / (2 * h)
+    assert db * 1e-3 == pytest.approx(-1.38e5, rel=0.02)
+
+
+def test_dispersion_ignores_out_of_plane(dispersion):
+    a = dispersion(np.array([1e-4, 1e-3]))
+    assert_allclose(dispersion(np.array([1e-4, 1e-3, 0.5])), a)
+
+
+def test_dispersion_outcomes(dispersion):
+    impact = dict(zip(OUTCOME_FIELDS, dispersion(np.array([0.0, -0.1 * DEG])), strict=True))
+    assert impact["impact"] == 1 and np.isnan(impact["r_p"])  # b ~ 5800 km: hits Mars
+    miss = dict(zip(OUTCOME_FIELDS, dispersion(np.array([6e-3, 0.0])), strict=True))
+    assert miss["entered"] == 0 and np.isnan(miss["b"]) and miss["d_min"] > SOI_MARS

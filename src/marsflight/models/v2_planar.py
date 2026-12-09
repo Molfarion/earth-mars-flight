@@ -16,16 +16,24 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from marsflight.constants import R_ORBIT_MARS, R_PARK_EARTH
+from marsflight.constants import DAY, MU_MARS, R_MARS, R_ORBIT_MARS, R_PARK_EARTH
 from marsflight.ephemeris.circular import CircularEphemeris
 from marsflight.models.v1_analytic import V1AnalyticModel
-from marsflight.propagate import Trajectory, min_distance, propagate
+from marsflight.propagate import (
+    Trajectory,
+    min_distance,
+    periapsis_event,
+    propagate,
+    sphere_event,
+)
 from marsflight.results import TransferSolution
 from marsflight.targeting import (
+    SOI_MARS,
     Targeter,
     TargetingResult,
     departure_state,
     guess_from_v_inf,
+    impact_parameter_2d,
     initial_guess,
 )
 
@@ -179,3 +187,62 @@ class V2PlanarModel:
         """
         t_from = traj.t0 if t_from is None else t_from
         return traj.r(np.linspace(t_from, traj.t_end, n_points))
+
+
+# ---------------------------------------------------------------------------
+# Launch errors (task 4, MODEL-V2 §8)
+# ---------------------------------------------------------------------------
+
+OUTCOME_FIELDS = ("entered", "impact", "b", "r_p", "d_min")
+
+
+class V2Dispersion:
+    """Open-loop flight of a targeted transfer with errors of the departure impulse.
+
+    Called with errors (dv, dalpha[, dbeta]) in km/s and rad (dbeta is ignored:
+    the model is planar, §8.4), it returns an array in the order of
+    OUTCOME_FIELDS: entered Mars' SOI (0/1), hit the surface (0/1), the signed
+    impact parameter at the SOI entry b (km, NaN if not entered), the periapsis
+    radius r_p (km, NaN if none or impact) and the closest approach d_min (km).
+
+    Picklable, so it can run in worker processes (sensitivity.monte_carlo).
+    """
+
+    def __init__(self, model: V2PlanarModel, nominal: TargetingResult, margin=60 * DAY):
+        self.model = model
+        self.t0 = nominal.solution.t0
+        self.t_p = nominal.solution.t_arr
+        self.x = np.array(nominal.stages[-1].x, dtype=float)
+        self.b0, self.r_p0 = float(nominal.b), float(nominal.r_p)
+        self.t_end = self.t_p + margin
+
+    def flight(self, dv=0.0, dalpha=0.0) -> Trajectory:
+        eph = self.model.eph
+        events = [
+            sphere_event(eph, "mars", SOI_MARS, -1, name="soi_mars"),
+            periapsis_event(eph, "mars", SOI_MARS, terminal=True, name="periapsis"),
+            sphere_event(eph, "mars", R_MARS, -1, terminal=True, name="impact"),
+        ]
+        x = self.x + np.array([dv, 0.0])
+        return self.model.fly(self.t0, x, self.t_end, dalpha=dalpha, events=events)
+
+    def __call__(self, errors) -> np.ndarray:
+        dv, dalpha = float(errors[0]), float(errors[1])
+        traj = self.flight(dv, dalpha)
+        eph = self.model.eph
+        entered = len(traj.events["soi_mars"]) > 0
+        b = np.nan
+        if entered:
+            y = traj.events["soi_mars"].y[0]
+            r_m, v_m = eph.state("mars", traj.events["soi_mars"].t[0])
+            b = impact_parameter_2d(y[:3] - r_m, y[3:] - v_m, MU_MARS)
+        impact = traj.terminated_by == "impact"
+        r_p = np.nan
+        if traj.terminated_by == "periapsis":
+            r_m, _ = eph.state("mars", traj.t_end)
+            r_p = d_min = float(np.linalg.norm(traj.y_end[:3] - r_m))
+        elif impact:
+            d_min = R_MARS
+        else:
+            _, d_min = min_distance(traj, eph, "mars")
+        return np.array([entered, impact, b, r_p, d_min], dtype=float)

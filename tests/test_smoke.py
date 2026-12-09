@@ -98,6 +98,27 @@ def test_task3_launch_date_quick(tmp_path):
         assert len(list((tmp_path / "cache").glob(f"{name}-*.npz"))) == 1
 
 
+def test_task4_sensitivity_quick(tmp_path):
+    paths = load_script("task4_sensitivity").main(quick=True, out=tmp_path)
+    figures = {"analytic_check", "linearity", "monte_carlo", "tcm"}
+    assert set(paths) == figures | {"table", "table_mc", "log"}
+    for key in figures:
+        assert paths[key].read_bytes().startswith(b"%PDF")
+
+    table = paths["table"].read_text(encoding="utf-8")
+    assert r"\label{tab:task4-sensitivity}" in table
+    assert "& V1 (формули) & V1 & V2 & V3" in table
+    assert "136{,}0 & 136{,}0 & 138{,}0" in table  # |dB/dv|: V1 formula, V1, V2
+    mc = paths["table_mc"].read_text(encoding="utf-8")
+    assert r"\label{tab:task4-monte-carlo}" in mc
+
+    log = paths["log"].read_text(encoding="utf-8")
+    assert "4,24 м/с" in log  # SOI tolerance of dv from dr_a (V1 formulas)
+    log.encode("cp1251")
+    for name in ("task4_v2", "task4_mc_v1", "task4_mc_v3"):
+        assert len(list((tmp_path / "cache").glob(f"{name}-*.npz"))) == 1
+
+
 def test_task6_time_vs_cost_quick(tmp_path):
     paths = load_script("task6_time_vs_cost").main(quick=True, out=tmp_path)
     assert set(paths) == {"time_vs_cost", "table", "log"}
@@ -148,3 +169,36 @@ def test_export_viewer(tmp_path):
     ids = [t["id"] for t in scene["trajectories"]]
     assert ids == ["v1-baseline", "v2-baseline", "v3-baseline", "v3-type1", "v3-fast"]
     assert {t["eph"] for t in scene["trajectories"]} == {"circular", "standish"}
+
+
+def test_run_all_select():
+    run_all = load_script("run_all")
+    assert run_all.select(None) == list(run_all.SCRIPTS)
+    assert run_all.select("task1, task4") == ["task1_phase_window", "task4_sensitivity"]
+    with pytest.raises(SystemExit, match="task9"):
+        run_all.select("task9")
+
+
+def test_run_all_keeps_going_after_failure(tmp_path, monkeypatch, capsys):
+    run_all = load_script("run_all")
+    real_load = run_all.load
+
+    def fake_load(name):
+        if name == "task2_baseline":
+            raise RuntimeError("boom")
+        return real_load(name)
+
+    monkeypatch.setattr(run_all, "load", fake_load)
+    runs = run_all.main(quick=True, out=tmp_path, only="task2,export")
+    assert [r["ok"] for r in runs] == [False, True]
+    assert "boom" in runs[0]["error"]
+    assert runs[1]["paths"]["scene"].exists()
+    assert "ПОМИЛКА" in capsys.readouterr().out
+
+
+def test_run_all_quick(tmp_path):
+    runs = load_script("run_all").main(quick=True, out=tmp_path, only="task3,task6")
+    assert all(r["ok"] for r in runs)
+    for r in runs:
+        for path in r["paths"].values():
+            assert path.parent == tmp_path and path.stat().st_size > 0
