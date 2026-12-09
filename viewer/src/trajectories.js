@@ -24,6 +24,8 @@ export class Trajectory {
       new THREE.MeshBasicMaterial({ color }),
     );
     this.label = makeLabel("КА");
+    this.label.position.set(0, 0, 0.09); // above the marker, not over it
+    this.label.center.set(0.5, 1);
     this.marker.add(this.label);
 
     this.events = new THREE.Group();
@@ -35,7 +37,10 @@ export class Trajectory {
         new THREE.MeshBasicMaterial({ color }),
       );
       dot.position.copy(toScene(p));
-      dot.add(makeLabel(ev.name, "label event"));
+      const label = makeLabel(ev.name, "label event");
+      label.position.set(0, 0, 0.04);
+      label.center.set(0.5, 1);
+      dot.add(label);
       this.events.add(dot);
     }
     this.group.add(this.full, this.flown, this.marker, this.events);
@@ -47,6 +52,16 @@ export class Trajectory {
     this.marker.visible = p !== null && this.group.visible;
     if (p) this.marker.position.copy(toScene(p));
     this.marker.rotation.z += 0.02;
+  }
+
+  // Markers and event dots have sizes fitted to the overview (~1 million km). Close to
+  // the camera they would cover the planets: shrink them to keep their size on screen
+  // (never larger than in the overview, refDistance = the overview camera distance).
+  fitToView(camera, refDistance) {
+    const fit = (obj) =>
+      obj.scale.setScalar(Math.min(1, camera.position.distanceTo(obj.position) / refDistance));
+    fit(this.marker);
+    for (const dot of this.events.children) fit(dot);
   }
 
   setSelected(selected) {

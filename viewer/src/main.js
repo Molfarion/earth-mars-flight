@@ -47,6 +47,9 @@ async function main() {
   // --- state -----------------------------------------------------------
   let selected = trajectories.find((tr) => tr.data.id === "v3-baseline") ?? trajectories[0];
   let focus = "sun";
+  let zoomTo = null; // camera distance the view is easing to (null: user controls the zoom)
+  const homeDistance = camera.position.length(); // the initial view of the whole system
+  const CRAFT_DISTANCE = 0.15 * UNIT; // the spacecraft has no size: show ~0.1 AU around it
 
   function select(id) {
     selected = trajectories.find((tr) => tr.data.id === id);
@@ -91,13 +94,25 @@ async function main() {
     button.addEventListener("click", () => {
       focus = button.dataset.focus;
       for (const b of $("focus").querySelectorAll("button")) b.classList.toggle("active", b === button);
+      zoomTo = focusDistance();
     });
   }
+  controls.addEventListener("start", () => (zoomTo = null)); // the user takes over
   $("focus").querySelector('[data-focus="sun"]').classList.add("active");
   $("real-scale").addEventListener("change", (e) => {
     for (const set of Object.values(sets)) for (const p of Object.values(set)) p.setRealScale(e.target.checked);
     for (const p of context) p.setRealScale(e.target.checked);
+    if (focus === "earth" || focus === "mars") zoomTo = focusDistance(); // re-frame the planet
   });
+
+  // Camera distance for the focused body: ~12 radii for a planet as drawn (works for
+  // both the enlarged and the real size), fixed for the spacecraft, whole system for the Sun.
+  function focusDistance() {
+    const set = sets[selected.data.eph];
+    if (focus === "earth" || focus === "mars") return 12 * set[focus].radius;
+    if (focus === "craft" && selected.marker.visible) return CRAFT_DISTANCE;
+    return homeDistance;
+  }
 
   function focusPoint() {
     const set = sets[selected.data.eph];
@@ -125,13 +140,24 @@ async function main() {
 
   const clock = new THREE.Clock();
   renderer.setAnimationLoop(() => {
-    timeline.tick(clock.getDelta());
+    const dt = clock.getDelta();
+    timeline.tick(dt);
     // follow the focused body: move target and camera together
     const target = focusPoint();
     const shift = target.clone().sub(controls.target);
     controls.target.add(shift);
     camera.position.add(shift);
+    // ease the distance to the focused body (exponential: same feel at any scale)
+    if (zoomTo !== null) {
+      const offset = camera.position.clone().sub(controls.target);
+      const d = offset.length();
+      const next = Math.exp(Math.log(d) + (Math.log(zoomTo) - Math.log(d)) * Math.min(1, 4 * dt));
+      offset.setLength(next);
+      camera.position.copy(controls.target).add(offset);
+      if (Math.abs(next / zoomTo - 1) < 1e-3) zoomTo = null;
+    }
     controls.update();
+    for (const tr of trajectories) tr.fitToView(camera, homeDistance);
     renderer.render(scene, camera);
     labels.render(scene, camera);
   });
