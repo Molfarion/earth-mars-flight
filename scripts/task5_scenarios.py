@@ -122,7 +122,7 @@ def scenarios(v1, v2, v3) -> tuple[list[Scenario], dict]:
     out.append(from_solution("v2", "Гоман з тяжінням Землі й Марса", v2.baseline().solution))
 
     type1 = v3.optimum(transfer_type="I")
-    out.append(from_solution("type1", "Найкращий тип I", type1))
+    out.append(from_solution("type1", "Найкращий тип I (межа 180°)", type1))
     fast = v3.best_for_flight_time(FAST_DT)
     out.append(from_solution("fast", "Швидкий, $\\Delta t$ = 180 діб", fast))
 
@@ -219,6 +219,7 @@ def plot_dv(rows, out):
             va="center",
             fontsize=7,
             color=plotting.INK,
+            bbox={"facecolor": "white", "edgecolor": "none", "pad": 1.0},
         )
     base = rows[0].dv_total
     ax.axvline(base, color=plotting.INK_SECONDARY, lw=0.6, ls=":")
@@ -277,7 +278,7 @@ def plot_orbits(v1, v3, extra, out):
     ax.set_ylim(-2.2, 2.2)
     ax.set_xlabel("$x$, а.о.")
     ax.set_ylabel("$y$, а.о.")
-    ax.legend(loc="lower left", fontsize=7)
+    ax.legend(loc="lower center", bbox_to_anchor=(0.5, 1.0), ncol=2, frameon=False, fontsize=7)
     return plotting.save(fig, "task5_scenarios_orbits", out)
 
 

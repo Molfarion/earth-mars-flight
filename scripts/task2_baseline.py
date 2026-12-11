@@ -133,7 +133,7 @@ def plot_v3_porkchop(model, grid, best, out):
         color=plotting.INK,
     )
     date_axis(ax)
-    ax.legend(loc="upper right")
+    ax.legend(loc="lower center", bbox_to_anchor=(0.5, 1.0), frameon=False)
     ax.set_xlabel("Дата старту")
     ax.set_ylabel(r"Тривалість перельоту $\Delta t$, доби")
     return plotting.save(fig, "v3_porkchop", out)

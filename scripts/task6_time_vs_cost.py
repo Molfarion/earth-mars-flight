@@ -130,14 +130,14 @@ def plot_front(v1f, v3f, tangent, out):
     )
     ax.set_ylim(5.5, 10.0)
     ax.set_ylabel(r"$\Delta v^*(\Delta t)$, км/с")
-    ax.legend(loc="upper right")
+    ax.legend(loc="upper center", bbox_to_anchor=(0.55, 1.0))
     ax.annotate(
         "фронт Парето",
-        (215, 9.3),
+        (222, 7.5),
         color=plotting.INK,
         fontsize=8,
     )
-    ax.annotate("доміновані розв'язки", (360, 6.2), color=plotting.INK_SECONDARY, fontsize=8)
+    ax.annotate("доміновані розв'язки", (335, 5.58), color=plotting.INK_SECONDARY, fontsize=8)
 
     dates = [mdates.date2num(datetime_from_t(t)) if np.isfinite(t) else np.nan for t in v3f["t0"]]
     x = v3f["dt"] / DAY

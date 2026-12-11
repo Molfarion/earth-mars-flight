@@ -38,6 +38,7 @@ from marsflight.results import fmt, fmt_date
 from marsflight.targeting import SOI_MARS
 
 DV_BUDGETS = (5.8, 6.0, 6.5, 7.0)  # km/s
+DV_MARGIN = 0.3  # km/s above each model's own optimum: the adopted launch window
 PROFILE_N = {"quick": 46, "full": 181}  # V1 phase angles over grids.V1_PHI0_RANGE
 V3_GRID_N = {"quick": 25, "full": 121}
 MISS_RANGE = (30.0, 60.0)  # deg, V2 fixed-impulse scan
@@ -108,14 +109,19 @@ def v3_profile(v3: V3PatchedModel, grid) -> dict:
     return {**phi, "phi0": phase_angle(v3.eph, grid["t0"])}
 
 
-def budget_rows(v1, profile, v3_phi, miss) -> list[dict]:
-    """Windows for each dv budget: V1 phase interval, length and dates; V3 dates."""
+def budget_rows(v1, profile, v3_phi, miss, sol3) -> list[dict]:
+    """Windows for each dv budget: V1 phase interval, length and dates; V3 dates.
+
+    The first row is the adopted window: each model's own optimum + DV_MARGIN.
+    """
+    margin = (v1.baseline().dv_total + DV_MARGIN, sol3.dv_total + DV_MARGIN)
     rows = []
-    for dv_max in DV_BUDGETS:
-        w1 = v1.phase_window(profile, dv_max)
-        w3 = interval_below(v3_phi["t0"], v3_phi["dv_total"], dv_max)
+    for dv_max, (dv1, dv3) in [(None, margin), *((dv, (dv, dv)) for dv in DV_BUDGETS)]:
+        w1 = v1.phase_window(profile, dv1)
+        w3 = interval_below(v3_phi["t0"], v3_phi["dv_total"], dv3)
         rows.append(
             {
+                "kind": "margin" if dv_max is None else "budget",
                 "dv_max": dv_max,
                 "phi": w1,
                 "days": None if w1 is None else v1.window_duration(w1) / DAY,
@@ -130,6 +136,7 @@ def budget_rows(v1, profile, v3_phi, miss) -> list[dict]:
     soi = interval_below(miss["phi0"], miss["d_min"], SOI_MARS)
     rows.append(
         {
+            "kind": "soi",
             "dv_max": None,
             "phi": soi,
             "days": None if soi is None else v1.window_duration(soi) / DAY,
@@ -148,8 +155,11 @@ def budget_rows(v1, profile, v3_phi, miss) -> list[dict]:
 # ---------------------------------------------------------------------------
 
 
-def plot_phase_dv(v1, profile, v3_phi, retargeted, out):
+def plot_phase_dv(v1, profile, v3_phi, retargeted, window, v3, out):
     fig, ax = plt.subplots(figsize=plotting.FULL)
+    if window is not None:  # adopted V3 window
+        edges = [phase_angle(v3.eph, t) / DEG for t in window]
+        ax.axvspan(min(edges), max(edges), color=plotting.COLORS["earth"], alpha=0.1, lw=0)
     phi1 = profile["phi0"] / DEG
     ax.plot(phi1, profile["dv_total"], color=plotting.INK, lw=1.8, label="V1 (колові орбіти)")
     ax.plot(
@@ -284,7 +294,10 @@ def table(rows, out):
     ]
     body = []
     for r in rows:
-        first = fmt(r["dv_max"], 1) if r["dv_max"] is not None else r"$d_{\min} < r_{SOI}$ (V2)"
+        first = {
+            "margin": rf"$\Delta v_\Sigma^* + {fmt(DV_MARGIN, 1)}$",
+            "soi": r"$d_{\min} < r_{SOI}$ (V2)",
+        }.get(r["kind"]) or fmt(r["dv_max"], 1)
         phi = "---" if r["phi"] is None else f"{_deg(r['phi'][0])}--{_deg(r['phi'][1])}"
         days = "---" if r["days"] is None else fmt(r["days"], 0)
         body.append([first, phi, days, _dates(r["dates"]), _dates(r["v3_dates"], cut=r["v3_cut"])])
@@ -292,7 +305,8 @@ def table(rows, out):
         body,
         header,
         "Допустимі фазові кути та вікна старту 2026 р. залежно від бюджету "
-        r"$\Delta v_\Sigma$ (останній рядок: попадання у сферу дії Марса без корекції)",
+        r"$\Delta v_\Sigma$ (перший рядок: оптимум кожної моделі плюс запас; останній: "
+        "потрапляння у сферу дії Марса без прицілювання)",
         "tab:task1-phase-window",
         "task1_phase_window",
         out,
@@ -328,9 +342,10 @@ def log_text(v1, profile, rows, miss, retargeted, v3, sol3, n_profile, n3, step)
         "Вікна для бюджетів dv (V1: інтервал phi0, тривалість, дати 2026; V3: дати 2026):",
     ]
     for r in rows:
-        name = (
-            f"dv <= {num(r['dv_max'], 1)} км/с" if r["dv_max"] is not None else "d_min < r_SOI (V2)"
-        )
+        name = {
+            "margin": f"dv <= dv* + {num(DV_MARGIN, 1)} км/с",
+            "soi": "d_min < r_SOI (V2)",
+        }.get(r["kind"]) or f"dv <= {num(r['dv_max'], 1)} км/с"
         phi = (
             "-"
             if r["phi"] is None
@@ -364,6 +379,14 @@ def log_text(v1, profile, rows, miss, retargeted, v3, sol3, n_profile, n3, step)
         f"  оптимум                    : {fmt_date(sol3.t0)}, dv {num(sol3.dv_total)} км/с, "
         f"phi0 = {num(phase_angle(v3.eph, sol3.t0) / DEG, 1)} град",
     ]
+    window = rows[0]["v3_dates"]
+    if window is not None:
+        phi = [num(phase_angle(v3.eph, t) / DEG, 1) for t in window]
+        lines.append(
+            f"  прийняте вікно старту      : {_dates(window, latex=False)} "
+            f"({num((window[1] - window[0]) / DAY, 0)} діб), dv <= "
+            f"{num(sol3.dv_total + DV_MARGIN)} км/с, phi0 від {phi[0]} до {phi[1]} град"
+        )
     return "\n".join(lines)
 
 
@@ -385,7 +408,7 @@ def main(quick: bool = False, out: Path | None = None, refresh: bool = False) ->
     v3_phi = v3_profile(v3, grid3)
     sol3 = v3.optimum(grid3)
 
-    rows = budget_rows(v1, profile, v3_phi, miss)
+    rows = budget_rows(v1, profile, v3_phi, miss, sol3)
     text = log_text(
         v1,
         profile,
@@ -399,7 +422,7 @@ def main(quick: bool = False, out: Path | None = None, refresh: bool = False) ->
         MISS_STEP[mode],
     )
     paths = {
-        "phase_dv": plot_phase_dv(v1, profile, v3_phi, retargeted, out),
+        "phase_dv": plot_phase_dv(v1, profile, v3_phi, retargeted, rows[0]["v3_dates"], v3, out),
         "miss_distance": plot_miss_distance(v1, miss, out),
         "tangent_frames": plot_tangent_frames(v2, out),
         "table": table(rows, out),
