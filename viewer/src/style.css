@@ -13,25 +13,60 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; }
 #scene { position: fixed; inset: 0; }
+#scene .labels { position: absolute !important; top: 0; pointer-events: none; }
 
-#panel {
-  position: fixed; top: 12px; right: 12px; width: 300px;
-  max-height: calc(100% - 90px); overflow-y: auto;
+[hidden] { display: none !important; }
+#panel { right: 12px; top: 12px; width: 290px; max-height: calc(100% - 100px); }
+#planner { left: 12px; top: 52px; width: 380px; max-height: calc(100% - 140px); }
+#toolbar { position: fixed; left: 12px; top: 12px; display: flex; gap: 6px; }
+.panel {
+  position: fixed; font-size: 13px; line-height: 1.15; overflow-y: auto;
   background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
-  padding: 12px 14px;
+  padding: 8px 14px;
 }
-#panel h1 { font-size: 16px; margin: 0 0 8px; }
-#panel h2 {
-  font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em;
-  color: var(--ink-2); margin: 14px 0 6px;
+.panel h1 { font-size: 15px; margin: 0 0 6px; }
+.panel details { border-top: 1px solid var(--line); padding: 5px 0; }
+#panel details:first-child { border-top: 0; padding-top: 0; }
+.panel summary {
+  font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em;
+  color: var(--ink-2); cursor: pointer; margin-bottom: 3px;
 }
-#panel table { width: 100%; border-collapse: collapse; }
-#panel td { padding: 2px 0; vertical-align: top; }
-#panel td:first-child { color: var(--ink-2); padding-right: 8px; }
-#panel td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
-.note { color: var(--ink-2); font-size: 12px; margin: 6px 0 0; }
+.panel summary:hover { color: var(--ink); }
+.panel table { width: 100%; border-collapse: collapse; }
+.panel td { padding: 1px 0; white-space: nowrap; }
+.panel td:first-child { color: var(--ink-2); padding-right: 8px; }
+.panel td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.math .katex { font-size: 1.1em; line-height: 0.9; }
+.note { color: var(--ink-2); font-size: 12px; margin: 3px 0 0; }
 
-#trajectories label { display: flex; align-items: center; gap: 8px; padding: 3px 0; cursor: pointer; }
+#map-box { position: relative; }
+#map { width: 100%; height: 210px; display: block; cursor: crosshair; touch-action: none; }
+#map-tip {
+  position: absolute; right: 12px; top: 10px; padding: 1px 6px; font-size: 12px;
+  background: rgba(5, 7, 13, 0.85); border-radius: 3px; pointer-events: none;
+}
+.fields { display: flex; gap: 12px; margin: 6px 0; align-items: center; }
+.fields label {
+  display: flex; align-items: center; gap: 6px; color: var(--ink-2); white-space: nowrap;
+}
+#plan-days { width: 80px; accent-color: #ff7ad9; }
+#plan-days-text { color: var(--ink); min-width: 52px; }
+input[type="date"] {
+  background: #1c2232; color: var(--ink); border: 1px solid var(--line); border-radius: 5px;
+  padding: 2px 5px; font: inherit; color-scheme: dark;
+}
+.result b { font-size: 17px; }
+.result span { color: var(--ink-2); }
+#planner .buttons { margin: 4px 0 8px; }
+#planner th { text-align: right; color: var(--ink-2); font-weight: normal; }
+#planner tbody td { text-align: right; color: var(--ink); font-variant-numeric: tabular-nums; }
+#planner th:first-child, #planner tbody td:first-child { text-align: left; }
+#calendar tr { cursor: pointer; }
+#calendar tr:hover { background: #1c2232; }
+#calendar tr.active td { color: #ff7ad9; }
+#calendar tr.cheapest td:last-child::before { content: "★ "; color: var(--accent); }
+
+#trajectories label { display: flex; align-items: center; gap: 8px; padding: 1px 0; cursor: pointer; }
 .swatch { width: 14px; height: 3px; border-radius: 2px; flex: none; }
 
 .buttons { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -40,24 +75,45 @@ button, select {
   border-radius: 5px; padding: 5px 10px; font: inherit; cursor: pointer;
 }
 button:hover, select:hover { border-color: var(--ink-2); }
+button:disabled { opacity: 0.4; cursor: default; }
 button.active { border-color: var(--accent); color: var(--accent); }
-.check { display: flex; align-items: center; gap: 6px; margin-top: 8px; color: var(--ink-2); }
+.check { display: flex; align-items: center; gap: 6px; margin-top: 3px; color: var(--ink-2); cursor: pointer; }
+.checks { display: flex; gap: 14px; }
+.check input, #trajectories input { margin: 2px 0; accent-color: var(--accent); }
+.panel button { padding: 3px 9px; }
+.checks label { white-space: nowrap; }
+#eph-note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-#timeline {
-  position: fixed; left: 12px; right: 12px; bottom: 12px; height: 52px;
+.timeline {
+  position: fixed; left: 12px; right: 12px; bottom: 12px; height: 64px;
   display: flex; align-items: center; gap: 10px; padding: 0 14px;
   background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
 }
-#timeline #play { width: 40px; }
-#slider { flex: 1; accent-color: var(--accent); }
-#date { min-width: 96px; text-align: right; font-variant-numeric: tabular-nums; }
-
-.label {
-  color: var(--ink); font-size: 12px; padding: 1px 4px;
-  background: rgba(5, 7, 13, 0.6); border-radius: 3px; white-space: nowrap;
-  pointer-events: none; transform: translate(10px, -10px);
+#play, #m-play { width: 40px; }
+.track { flex: 1; position: relative; padding-top: 16px; }
+.track input { width: 100%; margin: 0; display: block; accent-color: var(--accent); }
+/* the thumb centre travels from 8 px to 100% - 8 px */
+.marks { position: absolute; left: 8px; right: 8px; top: 0; bottom: 0; pointer-events: none; }
+.marks .band { position: absolute; top: 14px; height: 3px; border-radius: 2px; }
+.marks span {
+  position: absolute; bottom: 4px; font-size: 11px; color: var(--ink-2); white-space: nowrap;
 }
-.label.event { color: var(--ink-2); font-size: 11px; }
+.marks .start { left: 0; border-left: 2px solid var(--ink-2); padding-left: 4px; }
+.marks .end { right: 0; border-right: 2px solid var(--ink-2); padding-right: 4px; }
+.time { min-width: 96px; text-align: right; font-variant-numeric: tabular-nums; }
+
+/* padding (set in JS) keeps the text off the body; the box is the span */
+.label { pointer-events: none; white-space: nowrap; line-height: 1.2; }
+.label > span {
+  color: var(--ink); font-size: 12px; padding: 1px 5px;
+  background: rgba(5, 7, 13, 0.6); border-radius: 3px;
+}
+.label > span.main, .label > span.craft { font-size: 13px; font-weight: 600; }
+.label > span.context { color: var(--ink-2); font-size: 11px; background: none; }
+.label > span.arrow { font-weight: 600; }
+.label > span.miss { color: #ff6b6b; font-weight: 600; }
+.label > span.event { color: var(--ink-2); font-size: 11px; }
+.label > span.phase { color: #6ee7a8; font-size: 15px; font-weight: 600; }
 
 #error {
   position: fixed; top: 40%; left: 50%; transform: translate(-50%, -50%);

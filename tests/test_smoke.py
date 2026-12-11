@@ -71,6 +71,7 @@ def test_task1_phase_window_quick(tmp_path):
 
     table = paths["table"].read_text(encoding="utf-8")
     assert r"\label{tab:task1-phase-window}" in table
+    assert r"$\Delta v_\Sigma^* + 0{,}3$" in table  # adopted launch window
     assert "6{,}0 & 31{,}" in table  # V1: 6 km/s from ~31.7 deg
     assert "13.11.2026--19.11.2026" in table  # V2: SOI reached without correction
 
@@ -167,7 +168,10 @@ def test_export_viewer(tmp_path):
     paths = load_script("export_viewer").main(out=tmp_path)
     scene = json.loads(paths["scene"].read_text(encoding="utf-8"))
     ids = [t["id"] for t in scene["trajectories"]]
-    assert ids == ["v1-baseline", "v2-baseline", "v3-baseline", "v3-type1", "v3-fast"]
+    v3 = ["v3-baseline", "v3-type1", "v3-fast"]
+    assert ids == ["v1-baseline", "v1-miss", *v3]
+    # V1 among the planets on real orbits misses Mars: there is no capture
+    assert "arr" not in scene["trajectories"][1]["v_inf"]
     assert {t["eph"] for t in scene["trajectories"]} == {"circular", "standish"}
 
 

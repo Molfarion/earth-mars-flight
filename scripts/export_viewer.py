@@ -2,7 +2,7 @@
 
 Trajectories:
     V1  Hohmann transfer on circular orbits (drawn with V1's circular Earth and Mars);
-    V2  the same, integrated numerically and targeted (from Earth's SOI exit);
+    V1 (missed)  the launch of V1 among the planets on real orbits;
     V3  the 2026 optimum (type II), the best type I and a fast 180-day transfer
         (drawn with Standish's Earth and Mars).
 Context planets (Mercury, Venus, Jupiter) come from DE440 if the kernel is there.
@@ -22,9 +22,10 @@ from marsflight import viewer_export as ve
 from marsflight.constants import DAY, MU_SUN
 from marsflight.ephemeris.de440 import DEFAULT_KERNEL, DE440Ephemeris
 from marsflight.kepler import propagate_kepler
+from marsflight.lambert import transfer_angle
 from marsflight.models.v1_analytic import V1AnalyticModel
-from marsflight.models.v2_planar import V2PlanarModel
 from marsflight.models.v3_patched import V3PatchedModel
+from marsflight.porkchop import phase_angle
 from marsflight.results import fmt_date
 from marsflight.timeutil import t_from_datetime
 
@@ -35,7 +36,9 @@ T_END = datetime(2027, 10, 15)
 TRACK_STEP = 1.0 * DAY
 PATH_STEP = 0.5 * DAY
 CONTEXT = ("mercury", "venus", "jupiter")
-COLORS = {"v1": "#bdbdbd", "v2": "#ffffff", "v3": "#ffd54a", "type1": "#7fc4ff", "fast": "#ff8a65"}
+COLORS = {"v1": "#bdbdbd", "v3": "#ffd54a", "type1": "#7fc4ff", "fast": "#ff8a65"}
+MISS_DAYS = 400  # how long to follow the flight that misses Mars
+MISS_COLOR = "#b79cff"
 
 
 def kepler_arc(sol, step: float = PATH_STEP):
@@ -58,34 +61,73 @@ def info(sol, extra: dict[str, str] | None = None) -> dict[str, str]:
     }
 
 
-def arc_entry(id, label, model, eph_key, sol, epoch0, color):
+def phase_text(eph, sol) -> str:
+    return f"{np.degrees(phase_angle(eph, sol.t0)):.1f}°".replace(".", ",")
+
+
+def angle_text(sol) -> str:
+    theta = np.degrees(transfer_angle(sol.r1, sol.r2))
+    text = f"{theta:.1f}°".replace(".", ",")
+    if sol.model == "V3":
+        text += f" (тип {'I' if theta < 180 else 'II'})"
+    return text
+
+
+def arc_entry(id, label, model, eph_key, eph, sol, epoch0, color):
     t, r, v = kepler_arc(sol)
-    events = [(sol.t0, "Старт з опорної орбіти"), (sol.t_arr, "Прибуття до Марса")]
-    return ve.trajectory_entry(id, model, label, eph_key, epoch0, t, r, v, events, info(sol), color)
-
-
-def v2_entry(result, epoch0):
-    traj = result.trajectory
-    t = np.append(np.arange(result.t_soi_earth, traj.t_end, PATH_STEP), traj.t_end)
-    sol = result.solution
-    events = [
-        (result.t_soi_earth, "Вихід зі сфери дії Землі"),
-        (result.t_soi_mars, "Вхід у сферу дії Марса"),
-        (traj.t_end, "Перицентр біля Марса"),
-    ]
-    extra = {"Прицільна дальність": f"{result.b:.0f} км".replace(".", ",")}
+    events = [(sol.t0, "Старт"), (sol.t_arr, "Прибуття")]
+    extra = info(sol, {"Фазовий кут φ₀": phase_text(eph, sol), "Кутова дальність": angle_text(sol)})
+    v_inf = (sol.v_inf_dep, sol.v_inf_arr)
     return ve.trajectory_entry(
-        "v2-baseline",
-        "V2",
-        "V2: чисельна, з тяжінням Землі й Марса",
-        "circular",
+        id, model, label, eph_key, epoch0, t, r, v, events, extra, color, v_inf=v_inf
+    )
+
+
+def v1_miss_entry(sol, eph, epoch0):
+    """V1's launch date and v_inf (along Earth's velocity) among the planets on real orbits.
+
+    Sun's gravity only, like the other patched-conic arcs; the spacecraft misses Mars.
+    """
+    r1, v_earth = eph.state("earth", sol.t0)
+    v_inf = np.linalg.norm(sol.v_inf_dep) * v_earth / np.linalg.norm(v_earth)
+    taus = np.arange(0.0, MISS_DAYS * DAY + 1.0, PATH_STEP)
+    states = [propagate_kepler(r1, v_earth + v_inf, tau, MU_SUN) for tau in taus]
+    r = np.array([s[0] for s in states])
+    v = np.array([s[1] for s in states])
+    t = sol.t0 + taus
+    miss = np.linalg.norm(r - eph.state("mars", t)[0], axis=1)
+    planned = propagate_kepler(r1, v_earth + v_inf, sol.dt, MU_SUN)[0]
+    at_arrival = np.linalg.norm(planned - eph.state("mars", sol.t_arr)[0])
+    closest = int(np.argmin(miss))
+
+    num = lambda x, d=1: f"{x:.{d}f}".replace(".", ",")  # noqa: E731
+    text = {
+        "Тривалість за V1": f"{num(sol.dt / DAY)} діб",
+        "Δv старту": f"{num(sol.dv_dep, 3)} км/с",
+        "Фазовий кут φ₀": phase_text(eph, sol),
+        "Промах": f"{num(at_arrival / 1e6)} млн км",
+        "Найближче до Марса": f"{num(miss[closest] / 1e6)} млн км",
+        "Доба зближення": f"{taus[closest] / DAY:.0f}",
+    }
+    events = [
+        (sol.t0, "Старт"),
+        (sol.t_arr, "Прибуття за V1"),
+        (t[closest], "Найближче до Марса"),
+    ]
+    return ve.trajectory_entry(
+        "v1-miss",
+        "V1",
+        "V1 на реальних орбітах",
+        "standish",
         epoch0,
         t,
-        traj.r(t),
-        traj.v(t),
+        r,
+        v,
         events,
-        info(sol, extra),
-        COLORS["v2"],
+        text,
+        MISS_COLOR,
+        v_inf=(v_inf, np.zeros(3)),
+        planned_arrival=sol.t_arr,
     )
 
 
@@ -93,14 +135,14 @@ def build(out: Path = DEFAULT_OUT) -> Path:
     epoch0 = t_from_datetime(EPOCH0)
     times = np.arange(epoch0, t_from_datetime(T_END) + 0.5 * TRACK_STEP, TRACK_STEP)
 
-    v1, v2, v3 = V1AnalyticModel(), V2PlanarModel(), V3PatchedModel()
+    v1, v3 = V1AnalyticModel(), V3PatchedModel()
     ephemerides = {
         key: {
             "label": label,
             "bodies": [ve.body_entry(eph, b, epoch0, times) for b in ("earth", "mars")],
         }
         for key, label, eph in (
-            ("circular", "колові компланарні орбіти (V1, V2)", v1.eph),
+            ("circular", "колові компланарні орбіти (V1)", v1.eph),
             ("standish", "орбіти Standish (V3)", v3.eph),
         )
     }
@@ -115,25 +157,28 @@ def build(out: Path = DEFAULT_OUT) -> Path:
             "V1: Гоман, колові орбіти",
             "V1",
             "circular",
+            v1.eph,
             v1.baseline(),
             epoch0,
             COLORS["v1"],
         ),
-        v2_entry(v2.baseline(), epoch0),
+        v1_miss_entry(v1.baseline(), v3.eph, epoch0),
         arc_entry(
             "v3-baseline",
             "V3: оптимум 2026 (тип II)",
             "V3",
             "standish",
+            v3.eph,
             v3.baseline(),
             epoch0,
             COLORS["v3"],
         ),
         arc_entry(
             "v3-type1",
-            "V3: найкращий тип I",
+            "V3: тип I (межа 180°)",
             "V3",
             "standish",
+            v3.eph,
             v3.optimum(transfer_type="I"),
             epoch0,
             COLORS["type1"],
@@ -143,6 +188,7 @@ def build(out: Path = DEFAULT_OUT) -> Path:
             "V3: швидкий, 180 діб",
             "V3",
             "standish",
+            v3.eph,
             v3.best_for_flight_time(180 * DAY),
             epoch0,
             COLORS["fast"],

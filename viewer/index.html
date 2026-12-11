@@ -4,12 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Переліт Земля → Марс: 3D-модель</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="vendor/katex/katex.min.css">
   <link rel="stylesheet" href="src/style.css">
   <script type="importmap">
     {
       "imports": {
-        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
-        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+        "katex": "./vendor/katex/katex.mjs",
+        "three": "./vendor/three/three.module.min.js",
+        "three/addons/": "./vendor/three/addons/"
       }
     }
   </script>
@@ -17,34 +20,66 @@
 <body>
   <div id="scene"></div>
 
-  <aside id="panel">
-    <h1>Переліт Земля → Марс</h1>
-    <section>
-      <h2>Траєкторія</h2>
+  <aside id="panel" class="panel">
+    <details open>
+      <summary>Траєкторія</summary>
       <div id="trajectories"></div>
-      <p id="eph-note" class="note"></p>
-    </section>
-    <section>
-      <h2>Зараз</h2>
+      <div class="checks"><label class="check"><input type="checkbox" id="show-all"> показати всі</label>
+      <span id="eph-note" class="note"></span></div>
+    </details>
+    <details open>
+      <summary>Зараз</summary>
       <table id="live"></table>
-    </section>
-    <section>
-      <h2>Параметри перельоту</h2>
+    </details>
+    <details open>
+      <summary>Параметри перельоту</summary>
       <table id="info"></table>
-    </section>
-    <section>
-      <h2>Камера</h2>
+    </details>
+    <details open id="view">
+      <summary>Вигляд</summary>
       <div class="buttons" id="focus">
         <button data-focus="sun">Сонце</button>
         <button data-focus="earth">Земля</button>
         <button data-focus="mars">Марс</button>
         <button data-focus="craft">КА</button>
       </div>
-      <label class="check"><input type="checkbox" id="real-scale"> реальний розмір планет</label>
-    </section>
+      <div class="checks"><label class="check"><input type="checkbox" id="show-phase" checked> фазовий кут</label>
+      <label class="check"><input type="checkbox" id="real-scale"> реальний розмір</label></div>
+    </details>
   </aside>
 
-  <footer id="timeline">
+  <div id="toolbar">
+    <button id="planner-toggle" title="Обрати власну дату старту й тривалість">Планувальник</button>
+    <button id="m-dep" title="Імпульс біля Землі: з колової орбіти на гіперболу">Старт зблизька</button>
+    <button id="m-arr" title="Імпульс біля Марса: з гіперболи на колову орбіту">Прибуття зблизька</button>
+  </div>
+  <aside id="planner" class="panel" hidden>
+    <h1>Δv залежно від дати старту й тривалості</h1>
+    <div id="map-box">
+      <canvas id="map"></canvas>
+      <div id="map-tip" hidden></div>
+    </div>
+    <p class="note">Клацніть або тягніть по карті. Світліше — дешевше, жовтий контур — оптимум + 0,3 км/с.</p>
+    <div class="fields">
+      <label>Старт <input type="date" id="plan-date"></label>
+      <label>Політ <input type="range" id="plan-days" step="1"> <span id="plan-days-text"></span></label>
+    </div>
+    <div class="result"><b id="plan-dv"></b> <span id="plan-extra"></span></div>
+    <div class="buttons">
+      <button id="plan-best">Оптимум вікна</button>
+      <button id="plan-best-days">Найкраща тривалість для дати</button>
+    </div>
+    <details open>
+      <summary>Календар вікон до 2050 року</summary>
+      <table>
+        <thead><tr><th>Старт</th><th>Прибуття</th><th>Діб</th><th>Δv, км/с</th></tr></thead>
+        <tbody id="calendar"></tbody>
+      </table>
+      <p id="calendar-note" class="note">рахую…</p>
+    </details>
+  </aside>
+
+  <footer id="timeline" class="timeline">
     <button id="play" title="Пуск / пауза (пробіл)">▶</button>
     <select id="speed" title="Швидкість: діб за секунду">
       <option value="2">2 доби/с</option>
@@ -52,8 +87,23 @@
       <option value="30">30 діб/с</option>
       <option value="60">60 діб/с</option>
     </select>
-    <input type="range" id="slider" min="0" max="1" step="0.01" value="0">
-    <span id="date"></span>
+    <button id="to-launch" title="До старту">⏮</button>
+    <button id="to-arrival" title="До прибуття">⏭</button>
+    <div class="track">
+      <div id="marks" class="marks"></div>
+      <input type="range" id="slider" min="0" max="1" step="0.01" value="0">
+    </div>
+    <span id="date" class="time"></span>
+  </footer>
+
+  <footer id="maneuver-bar" class="timeline" hidden>
+    <button id="m-back">← До перельоту</button>
+    <button id="m-play" title="Пуск / пауза (пробіл)">▶</button>
+    <div class="track">
+      <div id="m-marks" class="marks"></div>
+      <input type="range" id="m-slider" min="0" max="1" step="1" value="0">
+    </div>
+    <span id="m-time" class="time"></span>
   </footer>
 
   <div id="error" hidden></div>

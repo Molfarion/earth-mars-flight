@@ -28,10 +28,11 @@ function bracket(t, time) {
   return lo;
 }
 
-// Linear interpolation of [x, y, z] samples at time (days); null outside the series.
+// Linear interpolation of [x, y, z] samples at time (days). Outside the series:
+// series.at(time) if there is one (planets: analytic ephemeris), else null.
 export function positionAt(series, time) {
   const i = bracket(series.t, time);
-  if (i < 0) return null;
+  if (i < 0) return series.at ? series.at(time) : null;
   if (i === series.t.length - 1) return series.xyz[i].slice();
   const w = (time - series.t[i]) / (series.t[i + 1] - series.t[i]);
   const a = series.xyz[i];

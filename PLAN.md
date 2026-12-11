@@ -325,7 +325,7 @@ viewer/
 └── data/                # згенеровані JSON
 ```
 
-Three.js підключається через ES-модулі з CDN (importmap), щоб обійтися без збирача (npm/Vite). Якщо проєкт розростеться, на Vite легко перейти.
+Three.js підключається через ES-модулі (importmap) з `viewer/vendor/three`, щоб працювати без інтернету й обійтися без збирача (npm/Vite). Якщо проєкт розростеться, на Vite легко перейти.
 
 ---
 
@@ -405,7 +405,7 @@ Three.js підключається через ES-модулі з CDN (importmap
 | pytest, ruff, pre-commit | розробка |
 | (опц.) numba | прискорення porkchop-сітки й правої частини ОДУ, якщо буде повільно |
 
-JS: Three.js (CDN, без npm).
+JS: Three.js (у `viewer/vendor`, без npm).
 
 ---
 

@@ -8,11 +8,14 @@ Scene layout (``validate_scene`` checks it):
 
     meta:          schema, epoch0 (ISO), t_end (days), frame, units
     ephemerides:   {key: {label, bodies: [body]}}  -- Earth and Mars of one model:
-                   "circular" (V1, V2) or "standish" (V3); a trajectory names its key
+                   "circular" (V1) or "standish" (V3); a trajectory names its key
     context:       [body]  -- other planets, drawn for orientation (DE440, optional)
-    trajectories:  [{id, model, label, eph, color, t, xyz, speed, events, info}]
+    trajectories:  [{id, model, label, eph, color, launch, t, xyz, speed, events, info}]
 
     body:          {name, label, radius_km, color, orbit: [[x, y, z]], t: [..], xyz: [[..]]}
+    launch:        day of the departure impulse (a path may start later)
+    v_inf:         {dep: [x, y, z], arr: [x, y, z]}, km/s; optional, for the close-ups
+    planned_arrival: optional, only of a flight that misses Mars (no v_inf.arr then)
     events:        [{t, name}]; info: {name: text} for the side panel
 
 Positions between samples are interpolated linearly by the viewer, so tracks
@@ -90,20 +93,36 @@ def trajectory_entry(
     events: Iterable[tuple[float, str]] = (),
     info: dict[str, str] | None = None,
     color: str = "#ffffff",
+    launch: float | None = None,
+    v_inf: tuple[np.ndarray, np.ndarray] | None = None,
+    planned_arrival: float | None = None,
 ) -> dict:
-    """A spacecraft path: times (s past J2000), positions (km) and velocities (km/s), (N, 3)."""
-    return {
+    """A spacecraft path: times (s past J2000), positions (km) and velocities (km/s), (N, 3).
+
+    launch: time of the departure impulse (default: the first sample).
+    v_inf: excess velocities at Earth and Mars, km/s, for the close-ups of the impulses.
+    planned_arrival: for a flight that misses Mars, the time of the meeting that fails.
+    """
+    entry = {
         "id": id,
         "model": model,
         "label": label,
         "eph": eph_key,
         "color": color,
+        "launch": round(((times[0] if launch is None else launch) - epoch0) / DAY, 4),
         "t": _round((np.asarray(times) - epoch0) / DAY, 4),
         "xyz": _round(np.asarray(positions) / AU),
         "speed": _round(np.linalg.norm(velocities, axis=1), 4),
         "events": [{"t": round((t - epoch0) / DAY, 4), "name": n} for t, n in events],
         "info": dict(info or {}),
     }
+    if v_inf is not None:
+        entry["v_inf"] = {"dep": _round(v_inf[0]), "arr": _round(v_inf[1])}
+    if planned_arrival is not None:
+        entry["planned_arrival"] = round((planned_arrival - epoch0) / DAY, 4)
+        if v_inf is not None:
+            del entry["v_inf"]["arr"]  # there is no capture
+    return entry
 
 
 def build_scene(
